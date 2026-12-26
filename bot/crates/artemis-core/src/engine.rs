@@ -1,124 +1,107 @@
-use tokio::sync::broadcast::{self, Sender};
-use tokio::task::JoinSet;
-use tokio_stream::StreamExt;
-use tracing::{error, info};
+//! Wakeups are hints. Only an HTTP reconciliation can mark the consumer current.
+use alloy_provider::{Provider, ProviderBuilder, WsConnect};
+use serde_json::Value;
+use std::{future::Future, time::Duration};
+use thiserror::Error;
+use tokio::{
+    sync::broadcast::{self, error::RecvError},
+    task::JoinSet,
+    time::{MissedTickBehavior, interval, timeout},
+};
+use url::Url;
 
-use crate::types::{Collector, Executor, Strategy};
-
-/// The main engine of Artemis. This struct is responsible for orchestrating the
-/// data flow between collectors, strategies, and executors.
-pub struct Engine<E, A> {
-    /// The set of collectors that the engine will use to collect events.
-    collectors: Vec<Box<dyn Collector<E>>>,
-
-    /// The set of strategies that the engine will use to process events.
-    strategies: Vec<Box<dyn Strategy<E, A>>>,
-
-    /// The set of executors that the engine will use to execute actions.
-    executors: Vec<Box<dyn Executor<A>>>,
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum EngineError {
+    #[error("HEADS_URL connection or subscription failed")]
+    Subscribe,
+    #[error("collector or channel stopped unexpectedly")]
+    Closed,
+    #[error("worker shutdown deadline exceeded")]
+    Shutdown,
 }
 
-impl<E, A> Engine<E, A> {
-    pub fn new() -> Self {
-        Self {
-            collectors: vec![],
-            strategies: vec![],
-            executors: vec![],
-        }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wake {
+    Poll,
+    Gap,
+}
+
+pub type Queue = broadcast::Receiver<Wake>;
+
+pub async fn receive(queue: &mut Queue) -> Result<Wake, EngineError> {
+    match queue.recv().await {
+        Ok(wake) => Ok(wake),
+        Err(RecvError::Lagged(_)) => Ok(Wake::Gap),
+        Err(RecvError::Closed) => Err(EngineError::Closed),
     }
 }
 
-impl<E, A> Default for Engine<E, A> {
-    fn default() -> Self {
-        Self::new()
+pub async fn collect(
+    sender: broadcast::Sender<Wake>,
+    heads: Option<Url>,
+    period: Duration,
+    deadline: Duration,
+) -> Result<(), EngineError> {
+    let mut timer = interval(period);
+    timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    if let Some(url) = heads {
+        let connection = WsConnect::new(url.as_str()).with_max_retries(2);
+        let provider = timeout(
+            deadline,
+            ProviderBuilder::new()
+                .disable_recommended_fillers()
+                .connect_ws(connection),
+        )
+        .await
+        .map_err(|_| EngineError::Subscribe)?
+        .map_err(|_| EngineError::Subscribe)?;
+        let mut subscription = timeout(
+            deadline,
+            provider
+                .subscribe::<_, Value>(("newHeads",))
+                .channel_size(8),
+        )
+        .await
+        .map_err(|_| EngineError::Subscribe)?
+        .map_err(|_| EngineError::Subscribe)?;
+        loop {
+            let wake = tokio::select! {
+                _ = timer.tick() => Wake::Poll,
+                result = subscription.recv() => match result {
+                    Ok(_) => Wake::Poll,
+                    Err(RecvError::Lagged(_)) => Wake::Gap,
+                    Err(RecvError::Closed) => return Err(EngineError::Closed),
+                }
+            };
+            sender.send(wake).map_err(|_| EngineError::Closed)?;
+        }
+    }
+    loop {
+        timer.tick().await;
+        sender.send(Wake::Poll).map_err(|_| EngineError::Closed)?;
     }
 }
 
-impl<E, A> Engine<E, A>
-where
-    E: Send + Clone + 'static + std::fmt::Debug,
-    A: Send + Clone + 'static + std::fmt::Debug,
-{
-    /// Adds a collector to be used by the engine.
-    pub fn add_collector(&mut self, collector: Box<dyn Collector<E>>) {
-        self.collectors.push(collector);
-    }
-
-    /// Adds a strategy to be used by the engine.
-    pub fn add_strategy(&mut self, strategy: Box<dyn Strategy<E, A>>) {
-        self.strategies.push(strategy);
-    }
-
-    /// Adds an executor to be used by the engine.
-    pub fn add_executor(&mut self, executor: Box<dyn Executor<A>>) {
-        self.executors.push(executor);
-    }
-
-    /// The core run loop of the engine. This function will spawn a thread for
-    /// each collector, strategy, and executor. It will then orchestrate the
-    /// data flow between them.
-    pub async fn run(self) -> Result<JoinSet<()>, Box<dyn std::error::Error>> {
-        let (event_sender, _): (Sender<E>, _) = broadcast::channel(512);
-        let (action_sender, _): (Sender<A>, _) = broadcast::channel(512);
-
-        let mut set = JoinSet::new();
-
-        // Spawn executors in separate threads.
-        for executor in self.executors {
-            let mut receiver = action_sender.subscribe();
-            set.spawn(async move {
-                info!("starting executor... ");
-                loop {
-                    match receiver.recv().await {
-                        Ok(action) => match executor.execute(action).await {
-                            Ok(_) => {}
-                            Err(e) => error!("error executing action: {}", e),
-                        },
-                        Err(e) => error!("error receiving action: {}", e),
-                    }
-                }
-            });
-        }
-
-        // Spawn strategies in separate threads.
-        for mut strategy in self.strategies {
-            let mut event_receiver = event_sender.subscribe();
-            let action_sender = action_sender.clone();
-            strategy.sync_state().await?;
-
-            set.spawn(async move {
-                info!("starting strategy... ");
-                loop {
-                    match event_receiver.recv().await {
-                        Ok(event) => {
-                            if let Some(action) = strategy.process_event(event).await {
-                                match action_sender.send(action) {
-                                    Ok(_) => {}
-                                    Err(e) => error!("error sending action: {}", e),
-                                }
-                            }
-                        }
-                        Err(e) => error!("error receiving event: {}", e),
-                    }
-                }
-            });
-        }
-
-        // Spawn collectors in separate threads.
-        for collector in self.collectors {
-            let event_sender = event_sender.clone();
-            set.spawn(async move {
-                info!("starting collector... ");
-                let mut event_stream = collector.get_event_stream().await.unwrap();
-                while let Some(event) = event_stream.next().await {
-                    match event_sender.send(event) {
-                        Ok(_) => {}
-                        Err(e) => error!("error sending event: {}", e),
-                    }
-                }
-            });
-        }
-
-        Ok(set)
-    }
+/// Keep the consumer in this task. Dropping its future cancels in-flight reads. The
+/// collector is owned by a JoinSet and must terminate within the shutdown deadline.
+pub async fn supervise<E: From<EngineError>>(
+    collector: impl Future<Output = Result<(), EngineError>> + Send + 'static,
+    consumer: impl Future<Output = Result<(), E>>,
+    shutdown: impl Future<Output = Result<(), E>>,
+) -> Result<(), E> {
+    let mut workers = JoinSet::new();
+    workers.spawn(collector);
+    let result = tokio::select! {
+        biased;
+        worker = workers.join_next() => Err(match worker {
+            Some(Ok(Err(e))) => e,
+            _ => EngineError::Closed,
+        }.into()),
+        result = consumer => result,
+        result = shutdown => result,
+    };
+    timeout(Duration::from_secs(5), workers.shutdown())
+        .await
+        .map_err(|_| EngineError::Shutdown)?;
+    result
 }

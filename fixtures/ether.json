@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "chainId": 1,
+  "block": {
+    "hash": "0x84f7c7f15f42dada1acbdb6f302218816825e8ce3090707341280f0c850c6b9b",
+    "number": "0x1098817",
+    "parentHash": "0xd513c12a30602a6de947a5935ead17cd798b0dd8b488163f5b42832e3fbc0067",
+    "timestamp": "0x647b8407",
+    "miner": "0x690b9a9e9aa1c9db991c7721a92d351db4fac990",
+    "gasLimit": "0x1c9c380",
+    "baseFeePerGas": "0x4c03c3057",
+    "mixHash": "0x2c1f7cf8afae45cf64b1c2ec39bd72a982445aed5007b72c3ae3a1b87909577c",
+    "difficulty": "0x0"
+  },
+  "transaction": {
+    "hash": "0x9bc73d93573639f5ce592d1635346f5c9667b5fd1194add2f6874a3c0d747b70",
+    "blockHash": "0x84f7c7f15f42dada1acbdb6f302218816825e8ce3090707341280f0c850c6b9b",
+    "transactionIndex": "0xc",
+    "chainId": "0x1",
+    "from": "0xff238842a25173526d08324263dedfc598c57fb5",
+    "to": "0x7ab6c736baf1dac266aab43884d82974a9adcccf",
+    "gas": "0x5208",
+    "gasPrice": "0x7451ed597",
+    "nonce": "0xb",
+    "value": "0x1df698a7220e148",
+    "input": "0x",
+    "type": "0x0"
+  },
+  "prestate": {
+    "blockHash": "0x84f7c7f15f42dada1acbdb6f302218816825e8ce3090707341280f0c850c6b9b",
+    "transactionIndex": "0xc",
+    "accounts": {
+      "0x690b9a9e9aa1c9db991c7721a92d351db4fac990": {
+        "balance": "0x173f7b534692e080",
+        "nonce": 313100,
+        "code": "0x",
+        "storage": {}
+      },
+      "0x7ab6c736baf1dac266aab43884d82974a9adcccf": {
+        "balance": "0x221e7483c75ed128a4",
+        "nonce": 373,
+        "code": "0x",
+        "storage": {}
+      },
+      "0xff238842a25173526d08324263dedfc598c57fb5": {
+        "balance": "0x1e1bde87b81ec00",
+        "nonce": 11,
+        "code": "0x",
+        "storage": {}
+      }
+    }
+  },
+  "receipt": {
+    "blockHash": "0x84f7c7f15f42dada1acbdb6f302218816825e8ce3090707341280f0c850c6b9b",
+    "blockNumber": "0x1098817",
+    "transactionHash": "0x9bc73d93573639f5ce592d1635346f5c9667b5fd1194add2f6874a3c0d747b70",
+    "transactionIndex": "0xc",
+    "gasUsed": "0x5208",
+    "status": "0x1",
+    "logs": []
+  },
+  "balances": {
+    "0x690b9a9e9aa1c9db991c7721a92d351db4fac990": "0x174049f806968a80",
+    "0x7ab6c736baf1dac266aab43884d82974a9adcccf": "0x222053ed51d0f209ec",
+    "0xff238842a25173526d08324263dedfc598c57fb5": "0x0"
+  }
+}

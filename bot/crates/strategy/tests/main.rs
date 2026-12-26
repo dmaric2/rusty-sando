@@ -1,192 +1,193 @@
-use std::{str::FromStr, sync::Arc};
+use alloy_sol_types::SolEvent;
+use artemis_core::types::EventLog;
+use strategy::abi::Erc20;
 
-use cfmms::pool::{Pool, UniswapV2Pool, UniswapV3Pool};
-use ethers::{
-    prelude::Lazy,
-    providers::{Middleware, Provider, Ws},
-    types::{Address, Transaction, TxHash, U64},
-};
+#[test]
+fn golden_transfer() {
+    let events: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../fixtures/events.json")).unwrap();
+    let log: EventLog = serde_json::from_value(events["transfer"].clone()).unwrap();
+    let event = Erc20::Transfer::decode_raw_log_validate(log.topics, &log.data).unwrap();
+    assert_eq!(event.value.to_string(), events["expected"]["value"]);
+    assert_eq!(format!("{:#x}", event.from), events["expected"]["from"]);
+    assert_eq!(format!("{:#x}", event.to), events["expected"]["to"]);
+}
+
+use strategy::simulator::{Outcome, ReplayError, replay};
+const TRANSFER: &[u8] = include_bytes!("../../../../fixtures/transfer.json");
+const ETHER: &[u8] = include_bytes!("../../../../fixtures/ether.json");
+const REVERT: &[u8] = include_bytes!("../../../../fixtures/revert.json");
+
+#[test]
+fn historical_replay_is_order_independent() {
+    let corpus = [TRANSFER, ETHER, REVERT, ORDERED];
+    let expected = corpus.map(|record| replay(record).unwrap());
+    assert_eq!(expected[0].outcome, Outcome::Success);
+    assert_eq!(expected[0].logs, 1);
+    assert_eq!(expected[1].gas_used, 21_000);
+    assert_eq!(expected[2].outcome, Outcome::Revert);
+    for (record, report) in corpus.into_iter().zip(expected).rev() {
+        assert_eq!(replay(record).unwrap(), report);
+    }
+}
+
+use alloy_primitives::{Bytes, U256};
+use alloy_sol_types::SolCall;
+use serde_json::{Value, json};
 use strategy::{
-    bot::SandoBot,
-    types::{BlockInfo, RawIngredients, StratConfig},
+    abi::UniswapV2Router,
+    managers::pool_manager::Catalog,
+    types::{Event, Observation, Report, decode_event},
 };
 
-// -- consts --
-static WSS_RPC: &str = "ws://localhost:8545";
-pub static WETH_ADDRESS: Lazy<Address> = Lazy::new(|| {
-    "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-        .parse()
-        .unwrap()
-});
-
-// -- utils --
-fn setup_logger() {
-    let _ = fern::Dispatch::new()
-        .level(log::LevelFilter::Error)
-        .level_for("strategy", log::LevelFilter::Info)
-        .chain(std::io::stdout())
-        .apply();
+fn changed(path: &str, value: Value) -> Result<strategy::simulator::Comparison, ReplayError> {
+    let mut record: Value = serde_json::from_slice(TRANSFER).unwrap();
+    *record.pointer_mut(path).unwrap() = value;
+    replay(&serde_json::to_vec(&record).unwrap())
 }
 
-async fn setup_bot(provider: Arc<Provider<Ws>>) -> SandoBot<Provider<Ws>> {
-    setup_logger();
+#[test]
+fn rejects_mutated_evidence_and_incomplete_context() {
+    for (field, value) in [
+        ("/receipt/status", "0x0"),
+        ("/receipt/gasUsed", "0x1"),
+        ("/receipt/logs/0/data", "0x00"),
+        ("/prestate/transactionIndex", "0x0"),
+        (
+            "/balances/0xb50a167e255e92392c58a4ca77b8f254f52f59cd",
+            "0x1",
+        ),
+    ] {
+        assert!(
+            matches!(changed(field, json!(value)), Err(ReplayError::Mismatch(_))),
+            "{field}"
+        );
+    }
+    let manifest: Value =
+        serde_json::from_str(include_str!("../../../../fixtures/manifest.json")).unwrap();
+    assert!(matches!(
+        changed(
+            "/prestate/accounts/0x690b9a9e9aa1c9db991c7721a92d351db4fac990/balance",
+            manifest["parentMinerBalance"].clone()
+        ),
+        Err(ReplayError::Mismatch("balance"))
+    ));
+    assert!(matches!(
+        changed("/transaction/type", json!("0x3")),
+        Err(ReplayError::Unsupported)
+    ));
+    assert!(matches!(
+        changed("/block/timestamp", json!("0x0")),
+        Err(ReplayError::Unsupported)
+    ));
+    assert!(matches!(
+        changed("/block/mixHash", Value::Null),
+        Err(ReplayError::Invalid)
+    ));
+    assert!(matches!(
+        changed(
+            "/prestate/accounts/0x967da4048cd07ab37855c090aaf366e4ce1b9f48/storage",
+            json!({})
+        ),
+        Err(ReplayError::Incomplete(_))
+    ));
+    assert!(matches!(
+        changed("/prestate/accounts", json!({})),
+        Err(ReplayError::Incomplete(_))
+    ));
+}
 
-    let strat_config = StratConfig {
-        sando_address: "0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa"
-            .parse()
+#[test]
+fn amounts_are_exact_and_checked() {
+    for value in [U256::ZERO, U256::MAX, U256::from(1)] {
+        assert_eq!(
+            serde_json::from_str::<U256>(&serde_json::to_string(&value).unwrap()).unwrap(),
+            value
+        );
+    }
+    assert!(serde_json::from_value::<U256>(json!(format!("0x1{}", "0".repeat(64)))).is_err());
+    let wei = U256::from(10).pow(U256::from(18));
+    assert_ne!(wei.to_string(), (wei + U256::ONE).to_string());
+    assert!(u64::try_from(U256::MAX).is_err());
+}
+
+#[test]
+fn golden_events_and_return_data() {
+    let events: Value =
+        serde_json::from_str(include_str!("../../../../fixtures/events.json")).unwrap();
+    let decode = |key: &str| decode_event(&serde_json::from_value(events[key].clone()).unwrap());
+    assert_eq!(decode("malformed"), Event::Malformed);
+    assert_eq!(decode("unknown"), Event::Unknown);
+    assert!(
+        matches!(decode("v2"),Event::SwapV2 {amount1_in,..} if amount1_in==events["expected"]["amount1In"])
+    );
+    assert!(
+        matches!(decode("v3"),Event::SwapV3 {amount0,..} if amount0==events["expected"]["amount0"])
+    );
+    let router: Value =
+        serde_json::from_str(include_str!("../../../../fixtures/router-call.json")).unwrap();
+    let input: Bytes = serde_json::from_value(router["call"]["data"].clone()).unwrap();
+    let output: Bytes = serde_json::from_value(router["result"].clone()).unwrap();
+    let call = UniswapV2Router::getAmountOutCall::abi_decode_validate(&input).unwrap();
+    assert_eq!(call.amountIn, U256::from(100));
+    assert_eq!(
+        UniswapV2Router::getAmountOutCall::abi_decode_returns_validate(&output).unwrap(),
+        U256::from(90)
+    );
+}
+
+#[test]
+fn catalog_import_is_idempotent_and_checks_the_emitter() {
+    for (raw, fee) in [
+        (include_str!("../../../../fixtures/factory-v2.json"), None),
+        (
+            include_str!("../../../../fixtures/factory-v3.json"),
+            Some(3000),
+        ),
+    ] {
+        let mut log: EventLog = serde_json::from_str(raw).unwrap();
+        let event = decode_event(&log);
+        assert!(matches!(&event,Event::PoolCreated(p) if p.fee == fee));
+        let report = Report {
+            block: serde_json::from_value(json!({"number":format!("{:#x}",log.block_number),
+                "hash":log.block_hash,"parentHash":alloy_primitives::B256::ZERO,"timestamp":"0x1"}))
             .unwrap(),
-        sando_inception_block: U64::from(17700000),
-        searcher_signer: "0x0000000000000000000000000000000000000000000000000000000000000001"
-            .parse()
-            .unwrap(),
-    };
-
-    SandoBot::new(provider, strat_config)
+            failed_transactions: vec![],
+            transactions: 1,
+            unknown_logs: 0,
+            events: vec![Observation {
+                transaction: log.transaction_hash,
+                log_index: log.log_index,
+                emitter: log.address,
+                decoded: event,
+            }],
+        };
+        let single = Catalog::rebuild(1, [&report]);
+        assert_eq!(single.records.len(), 1);
+        assert_eq!(single, Catalog::rebuild(1, [&report, &report]));
+        log.address = alloy_primitives::Address::ZERO;
+        assert_eq!(decode_event(&log), Event::Unknown);
+    }
 }
 
-async fn block_num_to_info(block_num: u64, provider: Arc<Provider<Ws>>) -> BlockInfo {
-    let block = provider.get_block(block_num).await.unwrap().unwrap();
-    block.try_into().unwrap()
+const ORDERED: &[u8] = include_bytes!("../../../../fixtures/ordered.json");
+
+#[test]
+fn log_order_is_significant() {
+    assert_eq!(replay(ORDERED).unwrap().logs, 3);
+    let mut record: Value = serde_json::from_slice(ORDERED).unwrap();
+    record["receipt"]["logs"].as_array_mut().unwrap().swap(0, 1);
+    assert!(matches!(
+        replay(&serde_json::to_vec(&record).unwrap()),
+        Err(ReplayError::Mismatch("ordered logs"))
+    ));
 }
 
-fn hex_to_address(hex: &str) -> Address {
-    hex.parse().unwrap()
-}
-
-async fn hex_to_univ2_pool(hex: &str, provider: Arc<Provider<Ws>>) -> Pool {
-    let pair_address = hex_to_address(hex);
-    let pool = UniswapV2Pool::new_from_address(pair_address, provider)
-        .await
-        .unwrap();
-    Pool::UniswapV2(pool)
-}
-
-async fn hex_to_univ3_pool(hex: &str, provider: Arc<Provider<Ws>>) -> Pool {
-    let pair_address = hex_to_address(hex);
-    let pool = UniswapV3Pool::new_from_address(pair_address, provider)
-        .await
-        .unwrap();
-    Pool::UniswapV3(pool)
-}
-
-async fn victim_tx_hash(tx: &str, provider: Arc<Provider<Ws>>) -> Transaction {
-    let tx_hash: TxHash = TxHash::from_str(tx).unwrap();
-    provider.get_transaction(tx_hash).await.unwrap().unwrap()
-}
-
-/// testing against: https://eigenphi.io/mev/ethereum/tx/0x292156c07794bc50952673bf948b90ab71148b81938b6ab4904096adb654d99a
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn can_sandwich_uni_v2() {
-    let client = Arc::new(Provider::new(Ws::connect(WSS_RPC).await.unwrap()));
-
-    let bot = setup_bot(client.clone()).await;
-
-    let ingredients = RawIngredients::new(
-        vec![
-            victim_tx_hash(
-                "0xfecf2c78d1418e6905c18a6a6301c9d39b14e5320e345adce52baaecf805580d",
-                client.clone(),
-            )
-            .await,
-        ],
-        *WETH_ADDRESS,
-        hex_to_address("0x3642Cf76c5894B4aB51c1080B2c4F5B9eA734106"),
-        hex_to_univ2_pool("0x5d1dd0661E1D22697943C1F50Cc726eA3143329b", client.clone()).await,
+#[test]
+fn historical_transfer_without_indexed_fields() {
+    let log: EventLog =
+        serde_json::from_str(include_str!("../../../../fixtures/unindexed.json")).unwrap();
+    assert!(
+        matches!(decode_event(&log),Event::UnindexedTransfer{value_or_id,..} if value_or_id==0xc891c_u64.to_string())
     );
-
-    let target_block = block_num_to_info(17754167, client.clone()).await;
-
-    let _ = bot
-        .is_sandwichable(ingredients, target_block)
-        .await
-        .unwrap();
-}
-
-/// testing against: https://eigenphi.io/mev/ethereum/tx/0x056ede919e31be59b7e1e8676b3be1272ce2bbd3d18f42317a26a3d1f2951fc8
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn can_sandwich_sushi_swap() {
-    let client = Arc::new(Provider::new(Ws::connect(WSS_RPC).await.unwrap()));
-
-    let bot = setup_bot(client.clone()).await;
-
-    let ingredients = RawIngredients::new(
-        vec![
-            victim_tx_hash(
-                "0xb344fdc6a3b7c65c5dd971cb113567e2ee6d0636f261c3b8d624627b90694cdb",
-                client.clone(),
-            )
-            .await,
-        ],
-        *WETH_ADDRESS,
-        hex_to_address("0x3b484b82567a09e2588A13D54D032153f0c0aEe0"),
-        hex_to_univ2_pool("0xB84C45174Bfc6b8F3EaeCBae11deE63114f5c1b2", client.clone()).await,
-    );
-
-    let target_block = block_num_to_info(16873148, client.clone()).await;
-
-    let _ = bot
-        .is_sandwichable(ingredients, target_block)
-        .await
-        .unwrap();
-}
-
-/// testing against: https://eigenphi.io/mev/ethereum/tx/0xc132e351e8c7d3d8763a894512bd8a33e4ca60f56c0516f7a6cafd3128bd59bb
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn can_sandwich_multi_v2_swaps() {
-    let client = Arc::new(Provider::new(Ws::connect(WSS_RPC).await.unwrap()));
-
-    let bot = setup_bot(client.clone()).await;
-
-    let ingredients = RawIngredients::new(
-        vec![
-            victim_tx_hash(
-                "0x4791d05bdd6765f036ff4ae44fc27099997417e3bdb053ecb52182bbfc7767c5",
-                client.clone(),
-            )
-            .await,
-            victim_tx_hash(
-                "0x923c9ba97fea8d72e60c14d1cc360a8e7d99dd4b31274928d6a79704a8546eda",
-                client.clone(),
-            )
-            .await,
-        ],
-        *WETH_ADDRESS,
-        hex_to_address("0x31b16Ff7823096a227Aac78F1C094525A84ab64F"),
-        hex_to_univ2_pool("0x657c6a08d49B4F0778f9cce1Dc49d196cFCe9d08", client.clone()).await,
-    );
-
-    let target_block = block_num_to_info(16780625, client.clone()).await;
-
-    let _ = bot
-        .is_sandwichable(ingredients, target_block)
-        .await
-        .unwrap();
-}
-
-/// testing against: https://eigenphi.io/mev/ethereum/tx/0x64158690880d053adc2c42fbadd1838bc6d726cb81982443be00f83b51d8c25d
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn can_sandwich_uni_v3() {
-    let client = Arc::new(Provider::new(Ws::connect(WSS_RPC).await.unwrap()));
-
-    let bot = setup_bot(client.clone()).await;
-
-    let ingredients = RawIngredients::new(
-        vec![
-            victim_tx_hash(
-                "0x90dfe56814821e7f76f2e4970a7b35948670a968abffebb7be69fe528283e6d8",
-                client.clone(),
-            )
-            .await,
-        ],
-        *WETH_ADDRESS,
-        hex_to_address("0x24C19F7101c1731b85F1127EaA0407732E36EcDD"),
-        hex_to_univ3_pool("0x62CBac19051b130746Ec4CF96113aF5618F3A212", client.clone()).await,
-    );
-
-    let target_block = block_num_to_info(16863225, client.clone()).await;
-
-    let _ = bot
-        .is_sandwichable(ingredients, target_block)
-        .await
-        .unwrap();
 }

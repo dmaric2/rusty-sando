@@ -1,0 +1,14 @@
+{
+  "config_schema": 1,
+  "image": "sha256:6a9b528c3f434f06d480c31ed9df146220ebc8d65f3edb0515a1ead80f930922",
+  "replay_schema": 1,
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "sha256": {
+    "image.tar": "79e477d74cd1b50b22abab7e7eca6cf3964d2eb9c062b451b80d02630f0f8711",
+    "rusty-sando": "870e3fd30942bcc97912e436a4cdb213be194b5c86ffd57c02b594255ded00b0",
+    "sbom.cdx.json": "eaf6ae865cee2eaeca5bc1af7ccc878884137ae5adb6b936fa8a43bc815e5cf7"
+  },
+  "state_schema": 1,
+  "target": "x86_64-unknown-linux-musl",
+  "version": "0.2.0"
+}

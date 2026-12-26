@@ -1,0 +1,87 @@
+{
+  "transfer": {
+    "address": "0x967da4048cd07ab37855c090aaf366e4ce1b9f48",
+    "topics": [
+      "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+      "0x000000000000000000000000b50a167e255e92392c58a4ca77b8f254f52f59cd",
+      "0x000000000000000000000000c511f7cabc2b06c098edff7a05ff0432bf8f31fa"
+    ],
+    "data": "0x00000000000000000000000000000000000000000000023f0672c51908811208",
+    "blockHash": "0x84f7c7f15f42dada1acbdb6f302218816825e8ce3090707341280f0c850c6b9b",
+    "blockNumber": "0x1098817",
+    "blockTimestamp": "0x647b8407",
+    "transactionHash": "0xf67ff58fb293f733719823af5b3d86a4e418cedb233890fbcf8d8eed8a67e128",
+    "transactionIndex": "0xa",
+    "logIndex": "0x31",
+    "removed": false
+  },
+  "v2": {
+    "address": "0x6155c81db52a4c6628c559be0af10f6d87bb7d2e",
+    "topics": [
+      "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822",
+      "0x0000000000000000000000001111111254eeb25477b68fb85ed929f73a960582",
+      "0x0000000000000000000000001111111254eeb25477b68fb85ed929f73a960582"
+    ],
+    "data": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000018df35f1b08da2000000000000000000000000000000000000000000000000090b463f3a25c6a10000000000000000000000000000000000000000000000000000000000000000",
+    "blockHash": "0x84f7c7f15f42dada1acbdb6f302218816825e8ce3090707341280f0c850c6b9b",
+    "blockNumber": "0x1098817",
+    "blockTimestamp": "0x647b8407",
+    "transactionHash": "0x6d7b59b27754273a2cd079476b531d8471908618449643d7d41d312755c15779",
+    "transactionIndex": "0x0",
+    "logIndex": "0x4",
+    "removed": false
+  },
+  "v3": {
+    "address": "0x11b815efb8f581194ae79006d24e0d814b7697f6",
+    "topics": [
+      "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67",
+      "0x000000000000000000000000def1c0ded9bec7f1a1670819833240f027b25eff",
+      "0x000000000000000000000000def1c0ded9bec7f1a1670819833240f027b25eff"
+    ],
+    "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffff4c23ec68a34d7a0000000000000000000000000000000000000000000000000000000005b5a0a800000000000000000000000000000000000000000002d998c450882561667cb1000000000000000000000000000000000000000000000000691bcb71f9752331fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffcef59",
+    "blockHash": "0x84f7c7f15f42dada1acbdb6f302218816825e8ce3090707341280f0c850c6b9b",
+    "blockNumber": "0x1098817",
+    "blockTimestamp": "0x647b8407",
+    "transactionHash": "0x037dd6e569682be6165fa55f2ae57e65b268b17134c008a7a6686d060e7d2e09",
+    "transactionIndex": "0x2d",
+    "logIndex": "0x62",
+    "removed": false
+  },
+  "unknown": {
+    "address": "0x967da4048cd07ab37855c090aaf366e4ce1b9f48",
+    "topics": [
+      "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "data": "0x00000000000000000000000000000000000000000000023f0672c51908811208",
+    "blockHash": "0x84f7c7f15f42dada1acbdb6f302218816825e8ce3090707341280f0c850c6b9b",
+    "blockNumber": "0x1098817",
+    "blockTimestamp": "0x647b8407",
+    "transactionHash": "0xf67ff58fb293f733719823af5b3d86a4e418cedb233890fbcf8d8eed8a67e128",
+    "transactionIndex": "0xa",
+    "logIndex": "0x31",
+    "removed": false
+  },
+  "malformed": {
+    "address": "0x967da4048cd07ab37855c090aaf366e4ce1b9f48",
+    "topics": [
+      "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+      "0x000000000000000000000000b50a167e255e92392c58a4ca77b8f254f52f59cd",
+      "0x000000000000000000000000c511f7cabc2b06c098edff7a05ff0432bf8f31fa"
+    ],
+    "data": "0x02",
+    "blockHash": "0x84f7c7f15f42dada1acbdb6f302218816825e8ce3090707341280f0c850c6b9b",
+    "blockNumber": "0x1098817",
+    "blockTimestamp": "0x647b8407",
+    "transactionHash": "0xf67ff58fb293f733719823af5b3d86a4e418cedb233890fbcf8d8eed8a67e128",
+    "transactionIndex": "0xa",
+    "logIndex": "0x31",
+    "removed": false
+  },
+  "expected": {
+    "from": "0xb50a167e255e92392c58a4ca77b8f254f52f59cd",
+    "to": "0xc511f7cabc2b06c098edff7a05ff0432bf8f31fa",
+    "value": "10607342492805872292360",
+    "amount1In": "7000822222196130",
+    "amount0": "-50625997533131398"
+  }
+}

@@ -1,72 +1,45 @@
-# Rusty-Sando/Bot ![license](https://img.shields.io/badge/License-MIT-green.svg?label=license)
+# Rust CLI
 
-Bot logic relies heavily on REVM simulations to detect sandwichable transactions. The simulations are done by injecting a modified router contract called [`LilRouter.sol`](https://github.com/mouseless-eth/rusty-sando/blob/master/contract/src/LilRouter.sol) into a new EVM instance. Once injected, a concurrent binary search is performed to find an optimal input amount that results in the highest revenue. After sandwich calculations, the bot performs a [salmonella](https://github.com/Defi-Cartel/salmonella) check. If the sandwich is salmonella free, the bot then calculates gas bribes and sends the bundle to the fb relay. 
+The Rust 2024 workspace uses resolver 3. `artemis-core` owns the Alloy reader, verified block types and supervised notifications. `strategy` decodes logs, manages the report snapshot and runs REVM. `rusty-sando` validates the CLI and environment, starts workers and reports health.
 
-Performing EVM simulations in this way allows the bot to detect sandwichable opportunities against any tx that introduces slippage. 
+## Replay
 
-## Logic Breakdown
-- At startup, index all pools from a specific factory by parsing the `PairCreated` event. And fetch all token dust stored on sando addy.
-- Read and decode tx from mempool.
-- Send tx to [`trace_call`](https://openethereum.github.io/JSONRPC-trace-module#trace_call) to obtain `stateDiff`.
-- Check if `statediff` contains keys that equal to indexed pool addresses.
-- For each pool that tx touches:
-  - Find the optimal amount in for a sandwich attack by performing a concurrent binary search.
-  - Check for salmonella by checking if tx uses unconventional opcodes.
-- If profitable after gas calculations, send the sando bundle to relays. 
+From this directory, run `cargo run --locked -- replay [FILE]`, replacing the optional argument with a path. With no argument, the CLI reads `REPLAY_FILE` or uses the bundled [transfer](../fixtures/transfer.json). Replay opens one regular file of up to 2 MiB on one blocking worker. There are no network reads. Input and output use JSON.
 
-## Usage
+Schema 1 supports recorded Ethereum mainnet calls during Shanghai, blocks 17,034,870 through 19,426,586. It checks both block height and the [mainnet fork timestamps](https://github.com/ethereum/go-ethereum/blob/v1.15.11/params/config.go#L56-L57). Supported transactions are legacy calls with an explicit chain ID and type 2 calls with an empty access list. The header gas limit must be at most 30 million. Creation, other transaction kinds and other forks remain unsupported.
 
-1. This repo requires you to run an [Erigon](https://github.com/ledgerwatch/erigon) archive node. The bot relies on the `newPendingTransactionsWithBody` subscription rpc endpoint which is a Erigon specific method. The node needs to be synced in archive mode to index all pools. 
+A record contains a header, the transaction with hash and index, prestate at that exact index, a projected receipt and expected post-transaction balances. See [the manifest](../fixtures/manifest.json). For non-first transactions the trace includes earlier changes in the block. The beneficiary balance at the parent block is intentionally different in the negative test.
 
-2. [Install Rust](https://www.rust-lang.org/tools/install) if you haven't already. 
+- Header timestamps are Unix seconds. Fees are wei per gas and balances are wei. RPC quantities use hex. Addresses and hashes have fixed widths. Reports use exact decimal strings for token amounts and wei.
+- A null account means known absence. Missing accounts, code, slots and ancestor hashes cannot be read as zero. A known zero slot must appear in storage. All code comes from the trace. Every replay gets a fresh journal.
+- Output distinguishes success, revert and halt. Verification compares status, gas, ordered log payloads and the listed balances. Exit zero means the comparison passed, including a recorded revert. Unsupported, incomplete and inconsistent records exit nonzero. The input is trusted historical evidence. This format does not independently authenticate a transaction signature, block header or state proof.
 
-3. Fill in the searcher address in Huff contract and deploy either straight onchain or via create2 using a [metamorphic](https://github.com/0age/metamorphic) like factory.
-> If you are using create2, you can easily mine for an address containing 7 zero bytes, saving 84 gas of calldata every time the contract address is used as an argument. [read more](https://medium.com/coinmonks/deploy-an-efficient-address-contract-a-walkthrough-cb4be4ffbc70).
+## Monitor
 
-4. Copy `.env.example` into `.env` and fill out values.
+`cargo run --release --locked -- monitor` continuously checks the endpoint. Add `--once` for one bounded interval. A partial interval commits only its verified prefix and exits nonzero. Repeat using the same state directory to catch up.
 
-```console
-cp .env.example .env
-```
+The only HTTP requests are `eth_chainId`, `eth_getBlockByNumber`, `eth_getBlockReceipts` and `eth_getLogs`. Optional WebSocket `eth_subscribe` notifications for `newHeads` only wake the reader. Each pass checks the chain, the finalized anchor and the safe height over HTTP. All other block reads specify a number. The receipt and log reads use the same block hash. A missing method or null result never falls back to latest.
 
-```
-WSS_RPC=ws://localhost:8545
-SEARCHER_PRIVATE_KEY=0000000000000000000000000000000000000000000000000000000000000001
-FLASHBOTS_AUTH_KEY=0000000000000000000000000000000000000000000000000000000000000002
-SANDWICH_CONTRACT=0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa
-SANDWICH_INCEPTION_BLOCK=...
-```
+The first run begins at the current finalized block. Reports cover the retained window. Every entry combines chain ID, block hash, transaction hash and log index to identify an observation. The catalog is rebuilt from factory events in that window. Older cfmms checkpoints are left untouched. To start over, use a fresh directory and keep the original snapshot for review.
 
-5. Run the integration tests
+## Environment schema 1
 
-```console
-cargo test -p strategy --release --features debug
-```
+Use [the example](.env.example) as an export list. Monitor accepts HTTPS, or HTTP on localhost, 127.0.0.1 or ::1. An optional WebSocket URL must use the same host and WSS, with WS permitted on loopback. URLs with user information or fragments are rejected. The HTTP client disables redirects and automatic proxy use. No webhook or key variables are consumed.
 
-6. Run the bot in `debug mode`
-Test bot's sandwich finding functionality without a deployed or funded Sando contract (no bundles will be sent)
+| Name | Default | Scope or range |
+| --- | --- | --- |
+| REPLAY_FILE | embedded transfer | Replay only, explicit path takes precedence |
+| RPC_URL | required | Monitor only |
+| HEADS_URL | unset | Continuous monitor only |
+| CHAIN_ID | 1 | Ethereum mainnet or chain-1 test server |
+| STATE_DIR | state | Dedicated local directory, one writer |
+| TIMEOUT_MS | 10000 | 50–60000 per HTTP request or subscription startup |
+| RETRIES | 2 | 0–3 additional HTTP attempts |
+| POLL_SECS | 12 | 1–300 |
+| FRESHNESS_SECS | 1800 | 1–86400, measured from the confirmed block timestamp |
+| BATCH | 8 | 1–64 new blocks per interval |
+| RETENTION | 96 | 2–256 reports, must accommodate the unfinalized suffix and anchor |
 
-```
-cargo run --release --features debug
-```
+## Checks
 
-7. Running the bot
-
-```console
-cargo run --release
-```
-> **Warning**
->
-> **By taking this codebase into production, you are doing so at your own risk under the MIT license.** I prefer this codebase to be used as a case study of what MEV could look like using Rust and Huff. 
-
-## Improvements
-
-This repo explores only basic and simple multi V2 and V3 sandwiches, however, sandwiches come in many flavors and require some modifications to the codebase to capture them:
-
-- Stable coin pair sandwiches.
-- Sandwiches involving pairs that have a transfer limit, an [example](https://eigenphi.io/mev/ethereum/tx/0xe7c1e7d96e63d31f937af48b61d534e32ed9cfdbef066f45d49b967caeea8eed). Transfer limit can be found using a method similar to [Fej:Leuros's implementation](https://twitter.com/FejLeuros/status/1633379306750767106).
-- Multi-meat sandwiches that target more than one pool. example: [frontrun](https://etherscan.io/tx/0xa39d28624f6d18a3bd5f5289a70fdc2779782f9a2e2c36dddd95cf882a15da45), [meat1](https://etherscan.io/tx/0xd027b771da68544279262439fd3f1cdef6a438ab6219b510c73c033b4e377296), [meat2](https://etherscan.io/tx/0x288da393cb7c937b8fe29ce0013992063d252372da869e31c6aad689f8b1aaf3), [backrun](https://etherscan.io/tx/0xcf22f2a3c9c67d56282e77e60c09929e0451336a9ed38f037fd484ea29e3cd41).
-- Token -> Weth sandwiches by using a 'flashswap' between two pools. Normally we can only sandwich Weth -> Token swaps as the bot has Weth inventory, however you can use another pool's reserves as inventory to sandwich swaps in the other direction. [example](https://eigenphi.io/mev/ethereum/tx/0x502b66ce1a8b71098decc3585c651745c1af55de19e8f29ec6fff4ed2fcd1589).
-- Longtail sandwiches to target TOKEN->(WETH or STABLE) swaps by pre buying and holding token.
-- Sandwiches that include a user's token approval tx + swap tx in one bundle. 
-- Sandwiches that include a user's pending tx/s + swap tx in one bundle if swap tx nonce is higher than pending tx. 
+From the repository root, after `(cd bot && cargo fetch --locked)`, run `scripts/offline.sh scripts/ci-rust.sh`. This Linux wrapper uses a network namespace with only loopback. It requires iproute2 and user namespaces. The checks use jq and Python 3.11 or newer. The default tests require no server. [The pinned Anvil check](../scripts/anvil.sh) runs separately after a release build.

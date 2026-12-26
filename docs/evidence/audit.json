@@ -1,0 +1,32 @@
+{
+  "database": {
+    "advisory-count": 1691,
+    "last-commit": "bc59f0e1a3b483937cc168f612e1fee83e0216ec",
+    "last-updated": "2026-12-24T13:07:25+01:00"
+  },
+  "lockfile": {
+    "dependency-count": 496
+  },
+  "advisories": [
+    {
+      "id": "RUSTSEC-2026-0387",
+      "package": "crypto-bigint",
+      "version": "0.5.5"
+    },
+    {
+      "id": "RUSTSEC-2026-0543",
+      "package": "chrono",
+      "version": "0.4.46"
+    },
+    {
+      "id": "RUSTSEC-2024-0388",
+      "package": "derivative",
+      "version": "2.2.0"
+    },
+    {
+      "id": "RUSTSEC-2024-0436",
+      "package": "paste",
+      "version": "1.0.15"
+    }
+  ]
+}

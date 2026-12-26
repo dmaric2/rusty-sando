@@ -1,0 +1,1 @@
+{"reads": {"eth_chainId": 22, "eth_getBlockByNumber": 78, "eth_getBlockReceipts": 23, "eth_getLogs": 23}, "recovery_ms": 25, "reconnect_ms": 1003, "duplicates": 0, "orphaned": 2, "unexpected_methods": 0, "snapshot_bytes": 3380}

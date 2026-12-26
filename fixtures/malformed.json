@@ -1,0 +1,15 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "hash": null,
+    "number": "0x1098817",
+    "parentHash": "0xd513c12a30602a6de947a5935ead17cd798b0dd8b488163f5b42832e3fbc0067",
+    "timestamp": "0x647b8407",
+    "miner": "0x690b9a9e9aa1c9db991c7721a92d351db4fac990",
+    "gasLimit": "0x1c9c380",
+    "baseFeePerGas": "0x4c03c3057",
+    "mixHash": "0x2c1f7cf8afae45cf64b1c2ec39bd72a982445aed5007b72c3ae3a1b87909577c",
+    "difficulty": "0x0"
+  }
+}

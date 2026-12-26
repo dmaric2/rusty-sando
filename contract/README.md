@@ -1,123 +1,29 @@
-# Rusty-Sando/Contract ![license](https://img.shields.io/badge/License-MIT-green.svg?label=license)
+# Local contract compatibility tests
 
-Gas-optimized sando contract written in Huff to make use of unconventional gas optimizations.
+The archived [Huff source](src/sando.huff) is unchanged. The Solidity helper uses locally declared interfaces for token, pair and pool calls. It assumes trusted test callers and tokens. Its callback and transfer assumptions make it unsuitable for deployment or custody. No runtime package includes these fixtures.
 
-> Why not Yul? Yul does not give access to the stack or jump instructions.
+## Build and test
 
-## Gas Optimizations
+On x86-64 Linux, run from the repository root
 
-### JUMPDEST Function Sig
-Instead of reserving 4 bytes for a function selector, store a JUMPDEST in the first byte of calldata and jump to it at the beginning of execution. Doing so allows us to jump to the code range 0x00-0xFF, so we fill that range with place holder JUMPDEST that point to the location of the associated function body.
-
-Example:
-```as
-#define macro MAIN() = takes (0) returns (0) {
-    // extract function selector (JUMPDEST encoding)
-    push0                                       // [0x00]
-    calldataload                                // [calldata]
-    push0                                       // [0x00, calldata]
-    byte                                        // [jumplabel]
-    jump                                        // []
+```sh
+git submodule update --init contract/lib/forge-std
+scripts/install-contract-tools.sh
+export PATH="$PWD/.tools:$PATH"
+scripts/offline.sh scripts/ci-contract.sh
+scripts/offline.sh scripts/ci-contract.sh baseline
 ```
 
-> **Note**
-> JUMPDEST 0xfa is reserved to handle [UniswapV3 callback](https://docs.uniswap.org/contracts/v3/reference/core/interfaces/callback/IUniswapV3SwapCallback).
+The [installer](../scripts/install-contract-tools.sh) verifies each distribution SHA-256, extracts Forge and Anvil 1.11.0 and Huff Neo 1.7.3 under `.tools/`, and installs solc 0.9.0 and 0.8.39 in the local SVM cache. The only gitlink is forge-std 1.18.0 at `429be6ed31a005436cf769b5919680a53d3cefac`. Its imported sources compiled unchanged under both compilers. The original project pragmas excluded 0.9. The owned files now permit both lines and the profiles select exact compilers.
 
-### Encoding WETH Value Using tx.value
-When dealing with WETH amounts, the amount is encoded by first dividing the value by 100000, and setting the divided value as `tx.value` when calling the contract. The contract then multiplies `tx.value` by 100000 to get the original amount.
+In this directory, `forge test --offline` uses solc 0.9.0 and Shanghai. Use `FOUNDRY_PROFILE=post_cancun forge test --offline` for Cancun and `FOUNDRY_PROFILE=baseline forge test --offline` for 0.8.39. Both compiler jobs run both hardforks. Optimization uses 200 runs and fuzzing uses 1,000. FFI is disabled. Read access is limited to the contract fixture directory.
 
-> The last 5 digits of the original value are lost after encoding, however, it is a small amount of wei and can be ignored.
+The Huff tests install the checked-in runtime on the local VM. They check authorization, malformed calldata, balances and destruction. The destruction test settles the call before inspecting code and balances in the next transaction, following [EIP-6780](https://eips.ethereum.org/EIPS/eip-6780). V2 and token doubles exercise the helper without an external chain.
 
-Example:
-```as
-    // setup calldata for swap(wethOut, 0, address(this), "")
-    [V2_Swap_Sig] 0x00 mstore
-    0x0186a0 callvalue mul 0x04 mstore          // original weth value is decoded here by doing `100000 * callvalue`
-    0x00 0x24 mstore
-    address 0x44 mstore
-    0x80 0x64 mstore
-```
+## Artifact provenance
 
-### Encoding Other Token Value Using 5 Bytes Of Calldata
-When dealing with the other token amount, the values can range significantly depending on the token decimal and total supply. To account for the full range, we encode by fitting the value into 4 bytes of calldata plus a byte shift. To decode, we byteshift the 4bytes to the left.
+From the root, run `scripts/contract-fixtures.py` with the pinned tools on PATH. It performs two independent builds and compares the creation and runtime bytes and [manifest](../fixtures/contracts/manifest.json). Only use `--write` for an intentional, reviewed fixture change. The Huff flags are `-e shanghai -b` and `-e shanghai -r` with no jump relaxation. `hnc src/sando.huff -e shanghai -l` preserved the callback offset 0xfa and the recovery offsets 0x32 and 0x37. The archived compiler was unavailable for a byte-for-byte comparison. Retired trading paths are outside the compatibility claim.
 
-We use byte shifts instead of bitshifts because we perform a byteshift by storing the 4bytes in memory N bytes to the left of its memory slot.
+## Optional archive check
 
-To optimize further, instead of encoding the byteshift into our calldata, we encode the offset in memory such that when the 4bytes are stored, it will be N bytes from the left of its storage slot. [more details](https://github.com/mouseless-eth/rusty-sando/blob/3b17b30340f6ef3558be5e505e55a1eb2fe8ca36/contract/test/misc/SandoCommon.sol#L11).
-
-### Hardcoded values
-Weth address is hardcoded into the contract and there are individual methods to handle when Weth is token0 or token1.
-
-### Encode Packed
-All calldata is encoded by packing the values together.
-
-> **Note**
-> Free alfa: Might be able to optimize contract by eliminating unnecessary [memory expansions](https://www.evm.codes/about#memoryexpansion) by changing order that params are stored in memory. I did not account for this when writing the contract.
-
-## Interface
-
-| JUMPDEST  | Function Name |
-| :-------------: | :------------- |
-| 0x05  | V2 Backrun, Weth is Token0 and Output  |
-| 0x0A  | V2 Frontrun, Weth is Token0 and Input  |
-| 0x0F  | V2 Backrun, Weth is Token1 and Output  |
-| 0x14  | V2 Frontrun, Weth is Token1 and Input |
-| 0x19  | V3 Backrun, Weth is Token0 and Output |
-| 0x1E  | V3 Frontrun, Weth is Token0 and Input  |
-| 0x23  | V3 Backrun (Weth is Token1 and Output) |
-| 0x28  | V3 Frontrun, Weth is Token1 and Input  |
-| 0x2D  | Seppuku (self-destruct)  |
-| 0x32  | Recover Eth  |
-| 0x37  | Recover Weth  |
-| ...  | ...  |
-| 0xFA  | UniswapV3 Callback  |
-
-
-## Calldata Encoding (Interface)
-### Uniswap V2 Calldata Encoding Format
-
-#### Frontrun (weth is input)
-| Byte Length  | Variable |
-| :-------------: | :------------- |
-| 1 | JUMPDEST  |
-| 20 | PairAddress  |
-| 1 | Where to store AmountOut  |
-| 4 | EncodedAmountOut  |
-
-#### Backrun(weth is output)
-| Byte Length  | Variable |
-| :-------------: | :------------- |
-| 1 | JUMPDEST  |
-| 20 | PairAddress  |
-| 20 | TokenInAddress  |
-| 1 | Where to store AmountIn  |
-| 4 | EncodedAmountIn |
-
-### Uniswap V3 Calldata Encoding Format
-
-#### Frontrun (weth is input)
-| Byte Length  | Variable |
-| :-------------: | :------------- |
-| 1 | JUMPDEST  |
-| 20 | PairAddress  |
-| 32 | PoolKeyHash  |
-> PoolKeyHash used to verify that msg.sender is a uniswawp v3 pool in callback (protection)
-
-#### Backrun (weth is output)
-| Byte Length  | Variable |
-| :-------------: | :------------- |
-| 1 | JUMPDEST  |
-| 20 | PairAddress  |
-| 20 | TokenInAddress  |
-| 32 | PoolKeyHash  |
-| 1 | Where to store AmountIn  |
-| 4 | EncodedAmountIn  |
-
-> **Note**
-> PairAddress can be omitted from calldata because it can be derived from PoolKeyHash
-
-## Running Tests
-```console
-forge install
-forge test
-```
+From this directory, privately export `ARCHIVE_RPC` and run `FOUNDRY_PROFILE=fork forge test --match-contract ArchiveTest`. This selects chain 1 at block 17,401,880, checks the parent hash against the recorded block and rolls back to 17,401,879 to inspect historical code. A mismatched chain or hash fails. Run only on a trusted machine. The CI jobs supply no endpoint.

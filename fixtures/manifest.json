@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "chainId": 1,
+  "block": 17401879,
+  "hash": "0x84f7c7f15f42dada1acbdb6f302218816825e8ce3090707341280f0c850c6b9b",
+  "captured": "2026-12-26",
+  "sources": {
+    "block.json": "PublicNode eth_getBlockByNumber 0x1098817. Only header fields used by replay retained.",
+    "events.json": "dRPC eth_getBlockReceipts. Transfer cross-checked against PublicNode eth_getTransactionReceipt. V2 and V3 are log indices 4 and 98. Expected indexed addresses and integer ABI words extracted independently. Unknown and malformed variants are synthetic.",
+    "revert-receipt.json": "dRPC transaction index 9. Receipt projection without bloom.",
+    "malformed.json": "Synthetic null hash in recorded header.",
+    "replay": "PublicNode block transactions and dRPC eth_getBlockReceipts. dRPC debug_traceTransaction prestateTracer at each transaction (including prior changes), diffMode post balances. Stripped signatures and unrelated receipt/header fields. Omitted empty code, storage and zero nonces in traces expanded explicitly.",
+    "parentMinerBalance": "dRPC eth_getBalance beneficiary at block 17401878",
+    "factory-v2.json, factory-v3.json": "PublicNode eth_getLogs from canonical mainnet factory addresses. First event per factory in a 1001-block interval ending at finalized. Each file retains its own height and hash.",
+    "router-call.json": "PublicNode eth_call getAmountOut(100,1000,1000) at the recorded finalized height. Raw call and return bytes.",
+    "unindexed.json": "PublicNode eth_getTransactionReceipt from the read-only trial. A Transfer signature with all three fields in the data section."
+  },
+  "replays": [
+    "transfer.json",
+    "ether.json",
+    "revert.json",
+    "ordered.json"
+  ],
+  "parentMinerBalance": "0x160b2a1aebcd0861"
+}

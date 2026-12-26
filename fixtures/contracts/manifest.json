@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "target": "shanghai",
+  "flags": {
+    "optimizer": true,
+    "runs": 200,
+    "hnc": [
+      "-e",
+      "shanghai",
+      "-b or -r"
+    ]
+  },
+  "compilers": [
+    "hnc 1.7.3 (rev: c7a9dab8)",
+    "forge Version: 1.11.0",
+    "Version: 0.9.0+commit.e1c1dafd.Linux.g++"
+  ],
+  "source_sha256": {
+    "src/sando.huff": "2acbdcfe9c5e4a85a2cc504d1dfd978ae7ac7ebcad071a1f631e99e9467c2e69",
+    "src/LilRouter.sol": "68a8fa062ee6aedd65b28152feead447deb284ce61f92e7338d664a6a778673e"
+  },
+  "bytecode_sha256": {
+    "sando.creation": "94bef8c19f3504aa875f2823900502ad89c5523ac915114187095ce52726a82a",
+    "sando.runtime": "c8d0f10a30270fa95f4900102f8ed8c68c58e736254117364d2da9241ccf6cbb",
+    "LilRouter.creation": "af96dcd73e471f84054f1a4a71baa59040c7c52dbfb12f999f73976f89799db9",
+    "LilRouter.runtime": "efb955e15c7d57a8b7dcb40e59345ccff45c52744763b615716de0445cddb40d"
+  }
+}

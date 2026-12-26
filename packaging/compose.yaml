@@ -1,0 +1,20 @@
+services:
+  monitor:
+    image: ${MONITOR_IMAGE:?Set the reviewed local image reference}
+    pull_policy: never
+    command: ["monitor"]
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 32
+    mem_limit: 512m
+    stop_grace_period: 10s
+    environment:
+      RPC_URL: ${RPC_URL:?Set a read-only HTTPS endpoint}
+      CHAIN_ID: "1"
+      STATE_DIR: /state
+    volumes:
+      - type: bind
+        source: ${STATE_DIR:?Provide a dedicated quota-limited state directory}
+        target: /state

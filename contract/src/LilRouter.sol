@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.0;
+pragma solidity >=0.8.0 <0.10.0;
 
-import "v2-core/interfaces/IUniswapV2Pair.sol";
-import "v2-periphery/interfaces/IUniswapV2Router02.sol";
-import "v3-core/interfaces/IUniswapV3Pool.sol";
-import "solmate/tokens/ERC20.sol";
+// Local test surface. Only the methods used by the archived helper are needed.
+interface ERC20 {
+    function balanceOf(address) external view returns (uint256);
+    function transfer(address, uint256) external returns (bool);
+}
+
+interface IUniswapV2Pair {
+    function getReserves() external view returns (uint112, uint112, uint32);
+    function swap(uint256, uint256, address, bytes calldata) external;
+}
+
+interface IUniswapV3Pool {
+    function swap(address, bool, int256, uint160, bytes calldata) external returns (int256, int256);
+}
 
 /// @title LilRouter
 /// @author 0xmouseless
@@ -74,23 +84,27 @@ contract LilRouter {
      * @return amountOut Expected output tokens from the swap
      * @return realAfterBalance Post-swap balance, accounting for token tax
      */
-    function calculateSwapV3(int256 amountIn, address targetPoolAddress, address inputToken, address outputToken)
-        public
-        returns (uint256 amountOut, uint256 realAfterBalance)
-    {
+    function calculateSwapV3(
+        int256 amountIn,
+        address targetPoolAddress,
+        address inputToken,
+        address outputToken
+    ) public returns (uint256 amountOut, uint256 realAfterBalance) {
         IUniswapV3Pool targetPool = IUniswapV3Pool(targetPoolAddress);
         // wether tokenIn is token0 or token1
         bool zeroForOne = inputToken < outputToken;
         // From docs: The Q64.96 sqrt price limit. If zero for one,
         // The price cannot be less than this value after the swap.
         // If one for zero, the price cannot be greater than this value after the swap
-        uint160 sqrtPriceLimitX96 = (zeroForOne ? 4295128749 : 1461446703485210103287273052203988822378723970341);
+        uint160 sqrtPriceLimitX96 =
+            (zeroForOne ? 4295128749 : 1461446703485210103287273052203988822378723970341);
 
         // Data used for callback
         bytes memory data = abi.encode(zeroForOne, inputToken);
 
         // Make swap and calc amountOut
-        (int256 amount0, int256 amount1) = targetPool.swap(address(this), zeroForOne, amountIn, sqrtPriceLimitX96, data);
+        (int256 amount0, int256 amount1) =
+            targetPool.swap(address(this), zeroForOne, amountIn, sqrtPriceLimitX96, data);
         amountOut = uint256(-(zeroForOne ? amount1 : amount0));
 
         // Find real balance after (accounts for taxed tokens)

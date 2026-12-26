@@ -1,45 +1,40 @@
-# Rusty-Sando (re-write) ![license](https://img.shields.io/badge/License-MIT-green.svg?label=license) ![twitter](https://img.shields.io/twitter/follow/0xMouseless?style=social)
-A practical example on how to perform V2/V3 and multi-meat sandwich attacks written using Rust and Huff.
+# Rusty Sando
 
-The goal of this repo is to act as reference material for aspiring searchers. 
+Rusty Sando reads confirmed Ethereum mainnet activity and replays recorded transactions locally. It reports failed transactions, token transfers, swaps, new pools, gaps and changes to canonical history. The executable has two modes. It has no pending-order handler, wallet, signing keys, relay or transaction submission path. Huff and Solidity are local compatibility tests.
 
-> **This codebase has been cleaned up and rewritten using the [`Artemis`](https://github.com/paradigmxyz/artemis) framework. (Further details in [pull request #31](https://github.com/mouseless-eth/rusty-sando/pull/31#issue-1818492576))**
+## Reproduce a report
 
-## Demo
-https://user-images.githubusercontent.com/97399882/226269539-afedced0-e070-4d12-9853-dfbafbcefa49.mp4
+Install Rust through rustup. The repository pins Rust and Cargo 1.101.0, rustfmt and Clippy. From the repository root, run
 
-## Brief Explanation
-Anytime that a transaction interacts with a Uniswap V2/V3 pool and its forks, there is some slippage introduced (routers, aggregators, other MEV bots). Sandwich bots, like this one, are a toxic form of MEV as they profit off this slippage by frontrunning the transaction pushing the price of an asset up to the slippage limit, and then immediately selling the asset through a backrun transaction.
+```sh
+cd bot
+cargo fetch --locked
+cargo run --offline --locked -- replay
+cargo run --offline --locked -- replay ../fixtures/revert.json
+cargo test --offline --locked --workspace
+```
 
-**Bot Logic Breakdown** can be found under [bot/README.md](https://github.com/mouseless-eth/rusty-sando/tree/master/bot)
+The first report identifies block 17,401,879, transaction index 10 by its hash, one log and 106,534 gas. The second reports a verified revert with 83,616 gas. Both use local data. A mismatch exits unsuccessfully and produces no comparison on stdout.
 
-**Contract Logic Breakdown** can be found under [contract/README.md](https://github.com/mouseless-eth/rusty-sando/tree/master/contract)
+## Monitor confirmed blocks
 
-## Features
-- **Fully Generalized**: Sandwich any tx that introduces slippage.
-- **V2 and V3 Logic**: Logic to handle Uniswap V2/V3 pools.
-- **Multi-Meat**: Build and send multi-meat sandwiches.
-- **Gas Optimized**: Contract written in Huff using unconventional gas optimizations.
-- **Local Simulations**: Fast concurrent EVM simulations to find sandwich opportunities. 
-- **Token Dust**: Stores dust at the end of every bundle for lower gas usage the next time the token is traded. 
-- **Salmonella Checks**: Detect if erc20's transfer function uses any unusual opcodes that may produce different mainnet results.
+Use a chain-1 endpoint that provides the safe and finalized tags, full block receipts by hash and logs by block hash. For a local check, install the [pinned tools](contract/README.md) and start `anvil --chain-id 1 --accounts 0 --block-time 1`. Then run in `bot/`
 
-## Notice
-If any bugs or optimizations are found, feel free to create a pull request. **All pull requests are welcome!** 
+```sh
+cargo build --release --locked
+RPC_URL=http://127.0.0.1:8545 STATE_DIR=../state target/release/rusty-sando monitor --once
+```
 
-> **Warning**
->
-> **This software is highly experimental and should be used at your own risk.** Although tested, this bot is experimental software and is provided on an "as is" and "as available" basis under the MIT license. We cannot guarantee the stability or reliability of this codebase and are not responsible for any damage or loss caused by its use. We do not give out warranties. 
+Omit `--once` to follow the chain. Start with a separate empty state directory for each feed. Read the durable reports in `state/reports.json`. Stdout shows progress and stderr carries JSON health and error records. No .env file is loaded automatically.
 
-## Acknowledgments
-- [subway](https://github.com/libevm/subway)
-- [subway-rs](https://github.com/refcell/subway-rs)
-- [cfmms-rs](https://github.com/0xKitsune/cfmms-rs)
-- [revm](https://github.com/bluealloy/revm)
-- [artemis](https://github.com/paradigmxyz/artemis)
-- [huff-language](https://github.com/huff-language/huff-rs)
-- [foundry](https://github.com/foundry-rs/foundry)
-- [reth](https://github.com/paradigmxyz/reth)
-- [ethers-rs](https://github.com/gakonst/ethers-rs)
-- [ethers-flashbots](https://github.com/onbjerg/ethers-flashbots)
-- [mev-template-rs](https://github.com/degatchi/mev-template-rs)
+## Project guide
+
+- [CLI, inputs and limitations](bot/README.md)
+- [Local contract tests and artifact verification](contract/README.md)
+- [Operations, packaging and rollback](docs/operations.md)
+- [Original test inventory](docs/baseline.md) and [fixture provenance](fixtures/manifest.json)
+- [Dependency review](docs/dependencies.md) and [release evidence](docs/evidence.md)
+
+**Release status** is on hold for review. The evidence covers local checks and a bounded mainnet trial. No build is published automatically. See [the changelog](CHANGELOG.md) for the breaking changes from the original project.
+
+[MIT license](LICENSE)
