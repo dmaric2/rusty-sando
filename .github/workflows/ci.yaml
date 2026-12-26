@@ -24,7 +24,7 @@ jobs:
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: rust-evidence
-          path: bot/target/evidence/
+          path: bot/evidence/
           if-no-files-found: error
 
   contracts:
@@ -64,7 +64,7 @@ jobs:
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: audit
-          path: bot/target/evidence/audit.json
+          path: bot/evidence/audit.json
           if-no-files-found: error
 
   package:

@@ -36,7 +36,7 @@ scripts/offline.sh scripts/ci-contract.sh
 scripts/audit.sh
 ```
 
-The Rust gate checks formatting, all targets, warning-free Clippy, default, minimal and all-feature tests, a release build, Cargo graphs, replay and loopback recovery. Each run passed 18 tests. The one ignored Anvil case passed separately. Test logs and feature reports go to `bot/target/evidence/`. The GitHub workflow uploads these and the raw audit as review artifacts. The initial Rust lockfile is an addition relative to `eebeb43b`. Inspect it with `git diff eebeb43b -- bot/Cargo.lock`.
+The Rust gate checks formatting, all targets, warning-free Clippy, default, minimal and all-feature tests, a release build, Cargo graphs, replay and loopback recovery. Each run passed 18 tests. The one ignored Anvil case passed separately. Test logs and feature reports go to `bot/evidence/`. The GitHub workflow uploads these and the raw audit as review artifacts. The initial Rust lockfile is an addition relative to `eebeb43b`. Inspect it with `git diff eebeb43b -- bot/Cargo.lock`.
 
 | Mainnet block 17,401,879 index | Outcome | Gas used | Ordered logs |
 | --- | --- | ---: | ---: |

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../bot"
-mkdir -p target/evidence
+mkdir -p evidence
 status=0
-cargo audit --json >target/evidence/audit.json || status=$?
+cargo audit --json >evidence/audit.json || status=$?
 # Preserve the raw finding. Fail on scanner errors, new advisories or expired review.
 test "$status" -le 1
 python3 - "$status" <<'PY'
 from datetime import date
 import json
 import sys
-with open("target/evidence/audit.json") as source:
+with open("evidence/audit.json") as source:
     report = json.load(source)
 reviewed = {
     ("RUSTSEC-2026-0387", "crypto-bigint", "0.5.5"),

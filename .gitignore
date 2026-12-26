@@ -13,3 +13,4 @@ output.log
 /bot/state/
 __TEMP__*
 run-*.json
+/bot/evidence/
