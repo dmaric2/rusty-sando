@@ -1,6 +1,6 @@
 //! Reports, catalog and cursor form one checksummed, atomically replaced snapshot.
 use super::pool_manager::Catalog;
-use crate::types::Report;
+use crate::types::{Event, Report};
 use alloy_primitives::{B256, keccak256};
 use artemis_core::{
     collectors::block_collector::{Height, ReadError, Reader},
@@ -51,6 +51,24 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// Even a regressed tag can contradict a retained, already finalized block.
+    fn check_finalized(&self, header: &NewBlock) -> Result<(), MonitorError> {
+        if header.number <= self.finalized.number
+            && let Some(known) = self
+                .reports
+                .iter()
+                .find(|r| r.block.number == header.number)
+        {
+            if known.block.hash != header.hash {
+                return Err(MonitorError::Finality);
+            }
+            if known.block != *header {
+                return Err(ReadError::Inconsistent.into());
+            }
+        }
+        Ok(())
+    }
+
     fn validate(&self, chain: u64) -> Result<(), MonitorError> {
         if self.schema != 1
             || self.chain_id != chain
@@ -63,6 +81,7 @@ impl Snapshot {
                 .all(|(a, b)| {
                     a.block.number.checked_add(1) == Some(b.block.number)
                         && a.block.hash == b.block.parent_hash
+                        && a.block.timestamp < b.block.timestamp
                 })
         {
             return Err(MonitorError::Snapshot);
@@ -101,7 +120,7 @@ impl Store {
                 checksum,
                 mut state,
             } = serde_json::from_slice(&fs::read(file)?).map_err(|_| MonitorError::Snapshot)?;
-            if checksum != digest(&state)? {
+            if checksum != keccak256(encode_state(&state)?) {
                 return Err(MonitorError::Snapshot);
             }
             state.validate(chain)?;
@@ -125,12 +144,11 @@ impl Store {
 
     fn commit(&mut self, state: Snapshot) -> Result<(), MonitorError> {
         state.validate(self.chain)?;
-        let envelope = Envelope {
-            checksum: digest(&state)?,
-            state,
-        };
-        let data = serde_json::to_vec(&envelope).map_err(|_| MonitorError::Snapshot)?;
-        if data.len() as u64 > MAX_BYTES {
+        // Write the same bytes we hashed, without serializing every report twice.
+        let data = encode_state(&state)?;
+        let checksum = keccak256(&data);
+        let prefix = format!(r#"{{"checksum":"{checksum:#x}","state":"#);
+        if (prefix.len() + data.len() + 1) as u64 > MAX_BYTES {
             return Err(MonitorError::Limit);
         }
         let temp = self.directory.join("reports.next");
@@ -141,7 +159,9 @@ impl Store {
             fs::remove_file(&temp)?;
         }
         let mut output = File::create_new(&temp)?;
+        output.write_all(prefix.as_bytes())?;
         output.write_all(&data)?;
+        output.write_all(b"}")?;
         output.sync_all()?;
         if file.try_exists()? {
             if previous.try_exists()? {
@@ -151,7 +171,7 @@ impl Store {
         }
         fs::rename(&temp, &file)?;
         File::open(&self.directory)?.sync_all()?;
-        self.current = Some(envelope.state);
+        self.current = Some(state);
         Ok(())
     }
 
@@ -164,9 +184,19 @@ impl Store {
     ) -> Result<Progress, MonitorError> {
         reader.check_chain(self.chain).await?;
         let finalized = reader.block(Height::Finalized).await?.header;
+        if let Some(state) = &self.current {
+            state.check_finalized(&finalized)?;
+            if finalized.number < state.finalized.number {
+                return Err(MonitorError::Stale);
+            }
+            let pinned = reader.block(Height::Number(state.finalized.number)).await?;
+            state.check_finalized(&pinned.header)?;
+        }
         let safe = reader.block(Height::Safe).await?.header;
-        if safe.number < finalized.number
-            || (safe.number == finalized.number && safe.hash != finalized.hash)
+        if let Some(state) = &self.current {
+            state.check_finalized(&safe)?;
+        }
+        if safe.number < finalized.number || (safe.number == finalized.number && safe != finalized)
         {
             return Err(ReadError::Inconsistent.into());
         }
@@ -174,39 +204,33 @@ impl Store {
         let mut orphaned = 0;
         if let Some(state) = &self.current {
             let anchor = &state.finalized;
-            if finalized.number < anchor.number {
-                return Err(MonitorError::Stale);
-            }
-            if (finalized.number == anchor.number && finalized.hash != anchor.hash)
-                || reader
-                    .block(Height::Number(anchor.number))
-                    .await?
-                    .header
-                    .hash
-                    != anchor.hash
-            {
-                return Err(MonitorError::Finality);
-            }
+            let last = state.reports.back().ok_or(MonitorError::History)?;
             // A lagging provider can return an older safe tag without a reorganization.
-            if state
-                .reports
-                .back()
-                .is_some_and(|r| r.block.number > safe.number)
-                && state.reports.iter().any(|r| r.block == safe)
-            {
+            if last.block.number > safe.number && state.reports.iter().any(|r| r.block == safe) {
                 return Err(MonitorError::Stale);
+            }
+            // Idle polls still pin both tags but need no copy of the retained events.
+            if last.block == safe && finalized == *anchor && state.reports.len() <= retention {
+                if safe != finalized
+                    && reader.block(Height::Number(safe.number)).await?.header != safe
+                {
+                    return Err(ReadError::Inconsistent.into());
+                }
+                return Ok(Progress::idle(safe));
             }
             reports = state.reports.clone();
             while let Some(last) = reports.back() {
-                if last.block.number <= safe.number
-                    && reader
+                if last.block.number <= safe.number {
+                    let pinned = reader
                         .block(Height::Number(last.block.number))
                         .await?
-                        .header
-                        .hash
-                        == last.block.hash
-                {
-                    break;
+                        .header;
+                    if pinned == last.block {
+                        break;
+                    }
+                    if pinned.hash == last.block.hash {
+                        return Err(ReadError::Inconsistent.into());
+                    }
                 }
                 if last.block.number <= anchor.number {
                     return Err(MonitorError::Finality);
@@ -217,28 +241,39 @@ impl Store {
         }
 
         let mut added = 0;
-        for _ in 0..batch {
+        let mut malformed_logs = 0;
+        let mut unknown_logs = 0;
+        // Every newly processed report must be visible in a committed snapshot,
+        // including after lengthy downtime with a small retention window.
+        for _ in 0..batch.min(retention) {
             let number = match reports.back() {
                 Some(last) if last.block.number >= safe.number => break,
                 Some(last) => last.block.number + 1,
                 None => finalized.number,
             };
             let block = reader.block(Height::Number(number)).await?;
-            if reports
-                .back()
-                .is_some_and(|last| last.block.hash != block.header.parent_hash)
-                || (number == finalized.number && block.header.hash != finalized.hash)
-                || (number == safe.number && block.header.hash != safe.hash)
+            if reports.back().is_some_and(|last| {
+                last.block.hash != block.header.parent_hash
+                    || last.block.timestamp >= block.header.timestamp
+            }) || (number == finalized.number && block.header != finalized)
+                || (number == safe.number && block.header != safe)
             {
                 return Err(ReadError::Inconsistent.into());
             }
             let receipts = reader.receipts(&block).await?;
-            reports.push_back(Report::from_receipts(block.header, &receipts));
+            let report = Report::from_receipts(block.header, &receipts);
+            unknown_logs += report.unknown_logs;
+            malformed_logs += report
+                .events
+                .iter()
+                .filter(|e| e.decoded == Event::Malformed)
+                .count();
+            reports.push_back(report);
             added += 1;
         }
         let tip = reports.back().ok_or(MonitorError::History)?.block.clone();
-        if reader.block(Height::Number(tip.number)).await?.header.hash != tip.hash
-            || (tip.number == safe.number && tip.hash != safe.hash)
+        if reader.block(Height::Number(tip.number)).await?.header != tip
+            || (tip.number == safe.number && tip != safe)
         {
             return Err(ReadError::Inconsistent.into());
         }
@@ -278,14 +313,14 @@ impl Store {
             safe: safe.number,
             added,
             orphaned,
+            malformed_logs,
+            unknown_logs,
         })
     }
 }
 
-fn digest(snapshot: &Snapshot) -> Result<B256, MonitorError> {
-    Ok(keccak256(
-        serde_json::to_vec(snapshot).map_err(|_| MonitorError::Snapshot)?,
-    ))
+fn encode_state(snapshot: &Snapshot) -> Result<Vec<u8>, MonitorError> {
+    serde_json::to_vec(snapshot).map_err(|_| MonitorError::Snapshot)
 }
 
 #[derive(Debug, Serialize)]
@@ -294,6 +329,21 @@ pub struct Progress {
     pub safe: u64,
     pub added: usize,
     pub orphaned: usize,
+    pub malformed_logs: usize,
+    pub unknown_logs: usize,
+}
+
+impl Progress {
+    fn idle(tip: NewBlock) -> Self {
+        Self {
+            safe: tip.number,
+            tip,
+            added: 0,
+            orphaned: 0,
+            malformed_logs: 0,
+            unknown_logs: 0,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -320,6 +370,14 @@ mod tests {
         let mut store = Store::open(path, 1).unwrap();
         let original = sample();
         store.commit(original.clone()).unwrap();
+        let legacy = Envelope {
+            checksum: keccak256(encode_state(&original).unwrap()),
+            state: original.clone(),
+        };
+        assert_eq!(
+            fs::read(path.join("reports.json")).unwrap(),
+            serde_json::to_vec(&legacy).unwrap()
+        );
         assert!(matches!(Store::open(path, 1), Err(MonitorError::Storage)));
         let mut broken = original.clone();
         broken.schema = 99;

@@ -14,3 +14,4 @@ output.log
 __TEMP__*
 run-*.json
 /bot/evidence/
+__pycache__/

@@ -1,0 +1,48 @@
+{
+  "timestamp": "2026-12-27T03:16:06.887608Z",
+  "provider": "PublicNode",
+  "reference": "dRPC",
+  "first": 26718862,
+  "last": 26718894,
+  "blocks": 33,
+  "transactions": 7006,
+  "failed_transactions": 57,
+  "unknown_logs": 15273,
+  "events": {
+    "transfer": 10399,
+    "swap_v3": 403,
+    "swap_v2": 242,
+    "pool_created": 1
+  },
+  "gaps": 0,
+  "duplicate_reports": 0,
+  "mismatches": 0,
+  "progress": {
+    "tip": {
+      "number": "0x197b2ae",
+      "hash": "0x83996d1244a02a2be419e93f21340fbdd29bd87b807257cf882f0b217ee95277",
+      "parentHash": "0xfde7b88c7b65f0cd68979202f15f20029c9a96c11a8b01666cac4e75f2717849",
+      "timestamp": "0x6b308157"
+    },
+    "safe": 26718894,
+    "added": 33,
+    "orphaned": 0,
+    "malformed_logs": 0,
+    "unknown_logs": 15273
+  },
+  "health": {
+    "message": "health",
+    "live": true,
+    "ready": true,
+    "confirmed_lag": 0,
+    "queue_depth": 0,
+    "retries": 0,
+    "requests": 103,
+    "report_failures": 0,
+    "reorgs": 0,
+    "gaps": 0
+  },
+  "seconds": 11.28,
+  "peak_monitor_rss_kib": 16396,
+  "snapshot_bytes": 3482090
+}

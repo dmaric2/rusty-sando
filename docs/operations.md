@@ -27,12 +27,13 @@ JSON health records on stderr report process-local counters and a heartbeat. Use
 | Retries or report failures | Check provider limits, receipt coverage and hash-pinned log support. Increase polling intervals or use a healthy read-only feed. Inspect the last good tip before resuming. |
 | Wrong chain or conflicting finalized hash | Stop publication. Preserve both snapshots, compare hashes at the affected heights through independent nodes, investigate the endpoint and obtain operator review before restart. Never discard an anchor to bypass a conflict. |
 | Reorg count or orphaned suffix | Refresh downstream data from the new canonical snapshot. Escalate if no retained common ancestor exists. |
+| Malformed confirmed events | Inspect the stored transaction, emitter and log index against a separate receipt reader. Check the ABI layout before changing any decoded value. An unknown log can be a valid unsupported event. |
 | Incomplete or unsupported replay | Inspect the [schema and limits](../bot/README.md). Obtain the exact transaction trace and independent receipt. Keep failures out of successful comparisons. |
 | Corrupt snapshot, disk or retention limit | Stop the writer, keep the state directory for inspection and restore a verified backup. Increase retention within limits if the safe-to-finalized distance exceeded the window. |
 
 ## Resource limits
 
-An interval permits 512 HTTP attempts including retries. Each new height normally costs three reads plus interval and anchor checks. A retry sleeps 500, 1,000 or 2,000 milliseconds. The HTTP deadline defaults to 10 seconds per attempt. After startup, transient failures leave the cursor in place and the next notification retries reconciliation. Each cycle processes at most 64 blocks. The wakeup channel holds two items and the optional subscription holds eight. The number of in-flight reads is one. The service cancels outstanding reads on SIGINT or SIGTERM and allows five seconds for collector shutdown. Synchronous filesystem sync can delay signal handling.
+An interval permits 512 HTTP attempts including retries. Each new height normally costs three reads plus interval and anchor checks. A retry sleeps 500, 1,000 or 2,000 milliseconds. The HTTP deadline defaults to 10 seconds per attempt. After startup, transient failures leave the cursor in place and the next notification retries reconciliation. Each cycle processes at most the smaller of `BATCH` and `RETENTION` so every new report appears in a committed window. Downstream readers must keep up with this window. The wakeup channel holds two items and the optional subscription holds eight. The number of in-flight reads is one. The service cancels outstanding reads on SIGINT or SIGTERM and allows five seconds for collector shutdown. Synchronous filesystem sync can delay signal handling.
 
 Snapshot size is capped at 64 MiB per file. Allow 256 MiB of quota for three files and filesystem overhead. Use a dedicated volume. The application bounds saved data and request counts. The transport buffers whole RPC responses, so use a trusted provider with response limits and enforce process memory limits. Replay handles one regular file of up to 2 MiB at a time. See [measurements](evidence.md).
 
@@ -47,12 +48,33 @@ mkdir -p .tools
 curl -fsSL https://curl.se/ca/cacert-2026-12-03.pem -o .tools/ca-certificates.crt
 candidate=$(scripts/offline.sh packaging/build.py)
 scripts/offline.sh scripts/recovery.py "$candidate/rusty-sando"
+scripts/offline.sh scripts/workload.py "$candidate/rusty-sando"
 cat "$candidate/release.json"
 ```
 
 The versioned directory includes a standalone binary, an OCI archive, a CycloneDX inventory of Rust normal/build dependencies and the CA bundle, plus SHA-256 digests. The image starts with replay and uses UID and GID 65532. With umoci, bubblewrap and the pinned Anvil on PATH, run `packaging/smoke.sh "$candidate"` to unpack and exercise it. Add a previous package directory as a second argument to test rollback.
 
 After review, load the OCI archive into a local image store and verify its manifest digest. [The Compose example](../packaging/compose.yaml) expects a reviewed local image in `MONITOR_IMAGE`, an HTTPS URL and an absolute state directory writable by 65532. It drops capabilities and makes the application filesystem read-only. Restrict outbound access to the configured endpoint and DNS at the host or cluster boundary. Optional WebSocket notifications need the same host. The Compose example sets a memory limit of 512 MiB. The operator supplies the disk quota and network policy.
+
+## Verify the trial results
+
+The recovery test uses `prlimit` from util-linux to terminate one monitor during a real file write. It uses a disposable state directory. The workload test runs a single daemon for 225 intervals with a local RPC server. Each interval advances 32 synthetic blocks. The test takes about four minutes and checks the retained reports and catalog against an [independent decoder](../scripts/reference.py). Use `--blocks 160` for the short CI check.
+
+To reproduce the recorded mainnet comparison, set `REFERENCE_RPC_URL` to an independent HTTPS provider that supports `eth_getBlockReceipts` by number. The optional [capture script](../scripts/record-window.py) reads the [64 recorded heights](evidence/headers.jsonl), one call per height, and checks each receipt against its block hash. Allow 100 MiB of local space. Rerun after rate limiting to reuse complete files. Keep this archive outside the checkout.
+
+```sh
+sample=$(mktemp -d)
+scripts/record-window.py "$sample"
+scripts/offline.sh scripts/workload.py "$candidate/rusty-sando" --archive "$sample" > "$sample/result.json"
+jq -e --slurpfile expected docs/evidence/recorded.json \
+  '.reports_sha256 == $expected[0].reports_sha256 and .mismatches == 0 and .ready == false' "$sample/result.json"
+```
+
+Archived headers are stale by design. The harness requires an unready monitor and verifies the stored reports. The digest covers one compact, key-sorted JSON report per line in height order. The loopback server derives transaction lists and log responses from the recorded receipts. The live trial separately exercised the provider's block, receipt and log endpoints.
+
+To cross-check your own live window, copy `reports.json` to a stable location and run `scripts/record-window.py "$(mktemp -d)" --snapshot /path/to/reports.json` with `REFERENCE_RPC_URL` set. This checks up to 256 retained blocks, making one read per uncached height. It compares all decoded fields and positions, failed hashes, unsupported log counts and the catalog. An empty receipt list cannot establish the block hash and stops this check. Use a separate block reader to verify empty heights. Set the endpoint only for capture. An existing complete capture can be verified offline.
+
+For the production-duration trial, choose an endpoint and request budget before starting. Start with 24 hours of wall time. Record elapsed time, sample size, resource peaks, disconnects, recovery delay, readiness and any dropped or duplicate positions. Save each changed window before it expires. Compare all new positions and orphan removals with a separate read-only source. Investigate every difference, repeat failures after fixing them and attach the results to the [release review](evidence.md).
 
 ## Upgrade and rollback
 

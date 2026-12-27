@@ -1,1 +1,15 @@
-{"reads": {"eth_chainId": 22, "eth_getBlockByNumber": 78, "eth_getBlockReceipts": 23, "eth_getLogs": 23}, "recovery_ms": 25, "reconnect_ms": 1003, "duplicates": 0, "orphaned": 2, "unexpected_methods": 0, "snapshot_bytes": 3380}
+{
+  "reads": {
+    "eth_chainId": 30,
+    "eth_getBlockByNumber": 105,
+    "eth_getBlockReceipts": 29,
+    "eth_getLogs": 29
+  },
+  "recovery_ms": 7,
+  "reconnect_ms": 1003,
+  "duplicates": 0,
+  "orphaned": 2,
+  "unexpected_methods": 0,
+  "interrupted_write_bytes": 512,
+  "snapshot_bytes": 3380
+}

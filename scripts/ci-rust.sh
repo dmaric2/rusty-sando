@@ -34,4 +34,6 @@ jq -er '.replays[]' ../fixtures/manifest.json | while read -r fixture; do
   target/release/rusty-sando replay "../fixtures/$fixture"
 done | tee evidence/replays.jsonl
 grep -q '"outcome":"revert"' evidence/replays.jsonl
+cmp ../docs/evidence/replays.jsonl evidence/replays.jsonl
 ../scripts/recovery.py target/release/rusty-sando | tee evidence/recovery.json
+../scripts/workload.py target/release/rusty-sando --blocks 160 | tee evidence/workload.json

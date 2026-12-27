@@ -1,0 +1,32 @@
+{
+  "blocks": 64,
+  "commits": 1,
+  "duplicate_reports": 0,
+  "events": {
+    "pool_created": 1,
+    "swap_v2": 515,
+    "swap_v3": 988,
+    "transfer": 56313,
+    "unindexed_transfer": 4
+  },
+  "failed_transactions": 103,
+  "first": 26717432,
+  "gaps": 0,
+  "last": 26717495,
+  "mismatches": 0,
+  "peak_monitor_rss_kib": 40852,
+  "peak_snapshot_bytes": 18237692,
+  "reads": {
+    "eth_chainId": 1,
+    "eth_getBlockByNumber": 67,
+    "eth_getBlockReceipts": 64,
+    "eth_getLogs": 64
+  },
+  "ready": false,
+  "reports_sha256": "e5808337d08e4c9495f32385b972e680a4b99eb31a1673b9e18de43f436fcc94",
+  "seconds": 1.294,
+  "transactions": 12954,
+  "unexpected_methods": 0,
+  "unknown_logs": 18049,
+  "workload": "recorded"
+}

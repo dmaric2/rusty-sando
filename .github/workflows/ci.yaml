@@ -62,9 +62,10 @@ jobs:
           cargo install cargo-deny --version 0.22.1 --locked
           scripts/audit.sh
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: always()
         with:
           name: audit
-          path: bot/evidence/audit.json
+          path: bot/evidence/audit*.json
           if-no-files-found: error
 
   package:
@@ -83,8 +84,10 @@ jobs:
           mkdir -p .tools
           curl -fsSL --retry 3 https://curl.se/ca/cacert-2026-12-03.pem -o .tools/ca-certificates.crt
       - run: |
-          scripts/offline.sh packaging/build.py
-          scripts/offline.sh scripts/recovery.py dist/*/rusty-sando
+          set -o pipefail
+          candidate=$(scripts/offline.sh packaging/build.py)
+          scripts/offline.sh scripts/recovery.py "$candidate/rusty-sando" | tee dist/recovery.json
+          scripts/offline.sh scripts/workload.py "$candidate/rusty-sando" | tee dist/workload.json
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: review-only-linux-amd64

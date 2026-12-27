@@ -21,9 +21,16 @@ reviewed = {
 issues = report["vulnerabilities"]["list"]
 if int(sys.argv[1]) and not issues:
     sys.exit("Audit did not finish")
-for item in issues + [w for group in report["warnings"].values() for w in group]:
-    package = item["package"]
-    key = item["advisory"]["id"], package["name"], package["version"]
+findings = issues + [w for group in report["warnings"].values() for w in group]
+summary = [
+    dict(id=item["advisory"]["id"], package=item["package"]["name"], version=item["package"]["version"])
+    for item in findings
+]
+with open("evidence/audit-summary.json", "w") as output:
+    json.dump(dict(database=report["database"], lockfile=report["lockfile"], advisories=summary), output, indent=2)
+    output.write("\n")
+for item in summary:
+    key = item["id"], item["package"], item["version"]
     if key not in reviewed or date.today() >= date(2027, 1, 26):
         sys.exit(f"Review required for {key}")
     print(f"Recorded exception until 2027-01-26 for {key}")

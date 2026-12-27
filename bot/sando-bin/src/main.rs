@@ -6,7 +6,7 @@ use artemis_core::{
 use config::{ConfigError, Mode, Monitor};
 use std::{
     fs::File,
-    io::Read,
+    io::{Read, Write},
     path::PathBuf,
     process::ExitCode,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -76,8 +76,7 @@ async fn run() -> Result<(), AppError> {
             let report = tokio::task::spawn_blocking(move || local_replay(path))
                 .await
                 .map_err(|_| AppError::Worker)??;
-            println!("{report}");
-            Ok(())
+            print_report(&report)
         }
         Mode::Monitor(options) => {
             let (sender, queue) = broadcast::channel(2);
@@ -90,6 +89,10 @@ async fn run() -> Result<(), AppError> {
             engine::supervise(collector, monitor(*options, queue), shutdown()).await
         }
     }
+}
+
+fn print_report(report: &str) -> Result<(), AppError> {
+    writeln!(std::io::stdout().lock(), "{report}").map_err(|_| AppError::Output)
 }
 
 fn local_replay(path: Option<PathBuf>) -> Result<String, AppError> {
@@ -213,10 +216,13 @@ async fn monitor(options: Monitor, mut queue: engine::Queue) -> Result<(), AppEr
             Ok(progress) => {
                 health.update(&progress);
                 let ready = health.emit(options.freshness, queue.len());
-                println!(
-                    "{}",
-                    serde_json::to_string(&progress).map_err(|_| AppError::Output)?
-                );
+                if progress.malformed_logs > 0 {
+                    warn!(
+                        malformed_logs = progress.malformed_logs,
+                        "malformed confirmed events"
+                    );
+                }
+                print_report(&serde_json::to_string(&progress).map_err(|_| AppError::Output)?)?;
                 if options.once {
                     return if ready {
                         Ok(())

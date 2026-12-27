@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 """Exercise the actual CLI against a loopback-only, recording JSON-RPC server."""
-from collections import Counter
-import http.server
 import json
 import os
 from pathlib import Path
@@ -10,14 +8,13 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
+
+from rpc_stub import ALLOWED, TOKEN, RecordingChain, serve
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(sys.argv[1]).resolve()
 TRANSFER = json.loads((ROOT / "fixtures/transfer.json").read_text())
-ALLOWED = {"eth_chainId", "eth_getBlockByNumber", "eth_getLogs", "eth_getBlockReceipts"}
-TOKEN = "SYNTHETIC_credential_DO_NOT_LOG"
 NOW = int(time.time())
 
 
@@ -25,15 +22,12 @@ def word(n):
     return f"0x{n:064x}"
 
 
-class Chain:
+class Chain(RecordingChain):
     safe = 3
     finalized = 1
     branch = 0
     conflict = False
     stale = False
-    fault = None
-    requests = Counter()
-    errors = []
 
     def block_hash(self, n):
         if self.conflict and n == 1:
@@ -51,8 +45,12 @@ class Chain:
             else:
                 n = int(tag, 16)
                 assert 1 <= n <= self.safe and tag == hex(n)
-            return dict(number=hex(n), hash=self.block_hash(n), parentHash=self.block_hash(n - 1),
-                        timestamp=hex(NOW - (3600 if self.stale else 0)),
+            fork = tag == "finalized" and self.fault == "forked_tag"
+            skew = tag == "safe" and self.fault == "skew"
+            timestamp = NOW - (3600 if self.stale else 0) - (5 - n) * 12 - int(skew)
+            return dict(number=hex(n), hash=word(999) if fork else self.block_hash(n),
+                        parentHash=self.block_hash(n - 1),
+                        timestamp=None if self.fault == "malformed" else hex(timestamp),
                         transactions=[word(1000 + n)])
         block_hash = args[0] if method == "eth_getBlockReceipts" else args[0]["blockHash"]
         n = next(n for n in range(1, self.safe + 1) if self.block_hash(n) == block_hash)
@@ -63,43 +61,6 @@ class Chain:
         if method == "eth_getLogs":
             return [] if self.fault == "mismatch" else [log]
         return [dict(receipt, logs=[log])]
-
-
-class Server(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *_):
-        pass
-
-    def do_POST(self):
-        chain = self.server.chain
-        try:
-            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            method = request["method"]
-            chain.requests[method] += 1
-            assert method in ALLOWED, method
-            if chain.fault == "disconnect":
-                return
-            if chain.fault == "timeout":
-                time.sleep(0.25)
-                return
-            if chain.fault == "rate":
-                self.send_error(429)
-                return
-            envelope = dict(id=request["id"], jsonrpc="2.0")
-            if chain.fault == "unsupported":
-                envelope["error"] = dict(code=-32601, message=TOKEN)
-            elif chain.fault == "null":
-                envelope["result"] = None
-            else:
-                envelope["result"] = chain.result(method, request["params"])
-            response = json.dumps(envelope).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(response)))
-            self.end_headers()
-            self.wfile.write(response)
-        except Exception as error:
-            chain.errors.append(str(error))
-            self.send_error(400)
 
 
 def trial(server, state):
@@ -128,7 +89,7 @@ def trial(server, state):
     for fault, expected in [("chain", "wrong CHAIN_ID"), ("null", "missing RPC result"),
                             ("unsupported", "unsupported read method"), ("rate", "rate limit"),
                             ("disconnect", "unavailable"), ("timeout", "timeout"),
-                            ("mismatch", "inconsistent block")]:
+                            ("malformed", "malformed RPC result"), ("mismatch", "inconsistent block")]:
         chain.fault = fault
         before = chain.requests.total()
         run("monitor", "--once", expected=expected, TIMEOUT_MS="100" if fault == "timeout" else "1000",
@@ -137,20 +98,57 @@ def trial(server, state):
             assert chain.requests.total() - before == 2
         assert original == snapshot.read_bytes()
     chain.fault = None
-    # Fail the temporary file open and then simulate a power loss after a partial write.
+    # First block the temporary path, then let Linux interrupt an actual short write.
     temp = state / "reports.next"
     temp.mkdir()
     run("monitor", "--once", expected="out of space")
     assert original == snapshot.read_bytes()
     temp.rmdir()
-    temp.write_bytes(b'{"checksum":')
+    interrupted = subprocess.run(
+        ["prlimit", "--core=0", "--fsize=512", "--", BINARY, "monitor", "--once"],
+        env=env, capture_output=True, timeout=15,
+    )
+    assert interrupted.returncode == -signal.SIGXFSZ, interrupted.stderr
+    partial = temp.read_bytes()
+    assert len(partial) == 512 and original == snapshot.read_bytes()
+    assert not interrupted.stdout and TOKEN.encode() not in interrupted.stderr
     started = time.monotonic()
     assert run("monitor", "--once")["added"] == 2
     recovery_ms = round((time.monotonic() - started) * 1000)
     assert (state / "reports.previous").read_bytes() == original
     uninterrupted = snapshot.read_bytes()
+    assert uninterrupted.startswith(partial) and not temp.exists()
+    inode = snapshot.stat().st_ino
     assert run("monitor", "--once")["added"] == 0
+    assert snapshot.stat().st_ino == inode and snapshot.read_bytes() == uninterrupted
+    chain.fault = "skew"
+    run("monitor", "--once", expected="inconsistent block")
+    chain.fault = "forked_tag"
+    chain.safe = chain.finalized
+    run("monitor", "--once", expected="finalized history conflict")
     assert snapshot.read_bytes() == uninterrupted
+    chain.fault = None
+    chain.safe = 3
+    # A small window must expose every intervening height after a long outage.
+    narrow = state / "narrow"
+    narrow.mkdir()
+    saved = narrow / "reports.json"
+    saved.write_bytes(original)
+    chain.safe = chain.finalized = 5
+    for pair, status in [([2, 3], "incomplete"), ([4, 5], "")]:
+        progress = run("monitor", "--once", STATE_DIR=str(narrow), RETENTION="2", expected=status)
+        assert progress["added"] == 2
+        cursor = json.loads(saved.read_bytes())["state"]
+        assert [int(r["block"]["number"], 16) for r in cursor["reports"]] == pair
+        assert cursor["finalized"] == progress["tip"]
+    before = saved.read_bytes()
+    chain.safe = chain.finalized = 4
+    run("monitor", "--once", STATE_DIR=str(narrow), expected="regressed")
+    chain.fault = "forked_tag"
+    run("monitor", "--once", STATE_DIR=str(narrow), expected="finalized history conflict")
+    assert saved.read_bytes() == before
+    chain.fault = None
+    chain.finalized, chain.safe = 1, 3
     # Restore a compatible earlier snapshot, then reprocess exactly the missing suffix.
     snapshot.write_bytes(original)
     run("monitor", "--once")
@@ -224,18 +222,9 @@ def trial(server, state):
                 daemon.wait()
     assert not chain.errors and set(chain.requests) == ALLOWED
     print(json.dumps(dict(reads=chain.requests, recovery_ms=recovery_ms, reconnect_ms=reconnect_ms, duplicates=0, orphaned=2,
-                          unexpected_methods=0, snapshot_bytes=len(repaired))))
+                          unexpected_methods=0, interrupted_write_bytes=len(partial), snapshot_bytes=len(repaired))))
 
 
 if __name__ == "__main__":
-    if not __debug__:
-        sys.exit("Enable Python assertions for the trial")
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server) as server, tempfile.TemporaryDirectory() as path:
-        server.chain = Chain()
-        worker = threading.Thread(target=server.serve_forever)
-        worker.start()
-        try:
-            trial(server, Path(path))
-        finally:
-            server.shutdown()
-            worker.join()
+    with serve(Chain()) as server, tempfile.TemporaryDirectory() as path:
+        trial(server, Path(path))

@@ -107,7 +107,7 @@ impl Reader {
         self.remaining = requests;
     }
 
-    async fn read<T: DeserializeOwned>(
+    async fn read<T: DeserializeOwned + std::fmt::Debug + Send + Sync + Unpin + 'static>(
         &mut self,
         method: &'static str,
         params: Value,
@@ -121,12 +121,11 @@ impl Reader {
             self.requests += 1;
             let request = self
                 .provider
-                .raw_request::<_, Value>(method.into(), params.clone());
+                .raw_request::<_, Option<T>>(method.into(), params.clone());
             let result = match timeout(self.deadline, request).await {
                 Err(_) => Err(ReadError::Timeout),
                 Ok(Err(err)) => Err(classify(err)),
-                Ok(Ok(Value::Null)) => Err(ReadError::Null),
-                Ok(Ok(value)) => serde_json::from_value(value).map_err(|_| ReadError::Malformed),
+                Ok(Ok(value)) => value.ok_or(ReadError::Null),
             };
             match result {
                 Err(error) if error.transient() && attempt < self.max_retries => {

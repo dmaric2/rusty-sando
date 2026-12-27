@@ -22,6 +22,8 @@ The only HTTP requests are `eth_chainId`, `eth_getBlockByNumber`, `eth_getBlockR
 
 The first run begins at the current finalized block. Reports cover the retained window. Every entry combines chain ID, block hash, transaction hash and log index to identify an observation. The catalog is rebuilt from factory events in that window. Older cfmms checkpoints are left untouched. To start over, use a fresh directory and keep the original snapshot for review.
 
+Each successful interval prints JSON with the verified `tip`, the provider's `safe` height and counts of `added` and `orphaned` reports. The `unknown_logs` and `malformed_logs` counts cover only the added reports. A repeated idle check returns zero counts. The snapshot retains malformed observations with their log positions and counts unsupported signatures or layouts separately. Reorganizations can replace older observations, so use the canonical snapshot when computing totals.
+
 ## Environment schema 1
 
 Use [the example](.env.example) as an export list. Monitor accepts HTTPS, or HTTP on localhost, 127.0.0.1 or ::1. An optional WebSocket URL must use the same host and WSS, with WS permitted on loopback. URLs with user information or fragments are rejected. The HTTP client disables redirects and automatic proxy use. No webhook or key variables are consumed.
@@ -37,9 +39,9 @@ Use [the example](.env.example) as an export list. Monitor accepts HTTPS, or HTT
 | RETRIES | 2 | 0–3 additional HTTP attempts |
 | POLL_SECS | 12 | 1–300 |
 | FRESHNESS_SECS | 1800 | 1–86400, measured from the confirmed block timestamp |
-| BATCH | 8 | 1–64 new blocks per interval |
+| BATCH | 8 | 1–64 new blocks per interval, capped by RETENTION |
 | RETENTION | 96 | 2–256 reports, must accommodate the unfinalized suffix and anchor |
 
 ## Checks
 
-From the repository root, after `(cd bot && cargo fetch --locked)`, run `scripts/offline.sh scripts/ci-rust.sh`. This Linux wrapper uses a network namespace with only loopback. It requires iproute2 and user namespaces. The checks use jq and Python 3.11 or newer. The default tests require no server. [The pinned Anvil check](../scripts/anvil.sh) runs separately after a release build.
+From the repository root, after `(cd bot && cargo fetch --locked)`, run `scripts/offline.sh scripts/ci-rust.sh`. This Linux wrapper uses a network namespace with only loopback. It requires iproute2, util-linux and user namespaces. The checks use jq and Python 3.11 or newer. The default tests require no server. [The pinned Anvil check](../scripts/anvil.sh) runs separately after a release build.
