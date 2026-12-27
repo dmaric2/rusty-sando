@@ -103,11 +103,14 @@ def test_review(binary, directory, status):
 def test_monitor(binary, directory):
     chain = Workload(4, None)
     with serve(chain) as server:
-        subprocess.run([sys.executable, SCRIPTS / "soak.py", binary, directory, "--seconds", "3", "--period", "1"],
+        # Poll immediately and at 2 s. A poll at the 3 s shutdown deadline can
+        # leave the recording server writing a response to a cancelled request.
+        subprocess.run([sys.executable, SCRIPTS / "soak.py", binary, directory, "--seconds", "3", "--period", "2"],
                        env=dict(RPC_URL=f"http://127.0.0.1:{server.server_port}"),
                        stdout=subprocess.DEVNULL, check=True, timeout=15)
     status = json.loads((directory / "status.json").read_bytes())
-    assert status["status"] == "elapsed" and status["checkpoints"] == 1 and status["intervals"] >= 2
+    assert status["status"] == "elapsed" and status["checkpoints"] == 1
+    assert chain.requests["eth_chainId"] == status["intervals"] == 2
     reader = soak["Reader"]("https://example.invalid", io.StringIO())
 
     def read(request, timeout):
