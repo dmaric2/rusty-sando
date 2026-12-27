@@ -21,7 +21,7 @@ jobs:
       - run: ../scripts/offline.sh ../scripts/ci-rust.sh
       - run: ../scripts/install-contract-tools.sh
       - run: PATH="$GITHUB_WORKSPACE/.tools:$PATH" ../scripts/offline.sh ../scripts/anvil.sh
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-evidence
           path: bot/evidence/
@@ -62,7 +62,7 @@ jobs:
           cargo install cargo-deny --version 0.22.1 --locked
           (cd bot && cargo fetch --locked)
           scripts/audit.sh
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: audit
@@ -91,7 +91,7 @@ jobs:
           scripts/offline.sh python3 packaging/test-verify.py "$candidate"
           scripts/offline.sh scripts/recovery.py "$candidate/rusty-sando" | tee dist/recovery.json
           scripts/offline.sh scripts/workload.py "$candidate/rusty-sando" | tee dist/workload.json
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-only-linux-amd64
           path: dist/
