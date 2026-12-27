@@ -60,6 +60,7 @@ jobs:
       - run: |
           cargo install cargo-audit --version 0.23.0 --locked
           cargo install cargo-deny --version 0.22.1 --locked
+          (cd bot && cargo fetch --locked)
           scripts/audit.sh
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         if: always()

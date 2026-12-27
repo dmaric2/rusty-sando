@@ -1,0 +1,48 @@
+{
+  "owner": "Rust workspace maintainer",
+  "reviewed_on": "2026-12-27",
+  "expires": "2027-01-26",
+  "scope": "Ethereum mainnet confirmed reads and offline public-data replay on Linux x86-64",
+  "lockfile_sha256": "e31533f9f8ba48ab228208a56872542c368614b9fdfa869d4a341b395629f25b",
+  "source_sha256": "a936bd452238928ae91b08664d707bdb7f492868994f88d36ab10ade7698d1d9",
+  "maintainer_approval": {
+    "decision": "accepted",
+    "reviewer": "Codex acting as delegated project maintainer",
+    "date": "2026-12-27",
+    "record": "docs/dependencies.md#advisory-decisions"
+  },
+  "findings": {
+    "RUSTSEC-2026-0387": {
+      "package": "crypto-bigint",
+      "version": "0.5.5",
+      "kind": "vulnerability",
+      "scope": "normal/build",
+      "parents": [
+        "elliptic-curve v0.13.8"
+      ]
+    },
+    "RUSTSEC-2026-0543": {
+      "package": "chrono",
+      "version": "0.4.46",
+      "kind": "unmaintained",
+      "scope": "lockfile only",
+      "parents": []
+    },
+    "RUSTSEC-2024-0388": {
+      "package": "derivative",
+      "version": "2.2.0",
+      "kind": "unmaintained",
+      "scope": "lockfile only",
+      "parents": []
+    },
+    "RUSTSEC-2024-0436": {
+      "package": "paste",
+      "version": "1.0.15",
+      "kind": "unmaintained",
+      "scope": "proc-macro",
+      "parents": [
+        "syn-solidity v1.8.1"
+      ]
+    }
+  }
+}

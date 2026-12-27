@@ -37,3 +37,4 @@ grep -q '"outcome":"revert"' evidence/replays.jsonl
 cmp ../docs/evidence/replays.jsonl evidence/replays.jsonl
 ../scripts/recovery.py target/release/rusty-sando | tee evidence/recovery.json
 ../scripts/workload.py target/release/rusty-sando --blocks 160 | tee evidence/workload.json
+../scripts/test-qualification.py target/release/rusty-sando

@@ -1,10 +1,10 @@
 # Release evidence · 0.2.0 candidate
 
-**Decision on 2026-12-27 — hold for review.** Local checks passed. Hosted CI run links, maintainer acceptance of the [advisory decisions](dependencies.md) and a production-duration reliability trial remain outstanding. This candidate has not been published or deployed. Do not infer production readiness from a successful replay.
+**Decision on 2026-12-27 — hold for trial results.** The [maintainer review](dependencies.md#advisory-decisions) covers this read-only build until 2027-01-26. See the [hosted candidate run](https://github.com/dmaric2/rusty-sando/actions/runs/52066679748) and [latest checks](https://github.com/dmaric2/rusty-sando/actions/workflows/ci.yaml). All required jobs and the full wall-time trial must pass before promotion. The source is public. There is no production deployment or automatic release.
 
 ## Checklist
 
-| Task IDs | Local evidence |
+| Task IDs | Evidence |
 | --- | --- |
 | RS-01, RS-02 | [Reference inventory](baseline.md) covers 21 unverified originals and seven gitlinks. [Manifest](../fixtures/manifest.json) records independent sources and synthetic negatives. |
 | RS-03 to RS-06 | Rust 1.101.0 built the read interfaces under 2021 before workspace edition migration. Ran Cargo edition fixes, then resolver 3 and edition 2024 on all three packages. The [locked graph](dependencies.md) resolves without Git forks. |
@@ -13,10 +13,10 @@
 | RS-11 to RS-15 | Nine offline Forge tests passed per combination of 0.8.39 and 0.9.0 with Shanghai and Cancun. FFI was off. The pinned archive check passed after throttling archive reads. [Artifact verification](../scripts/contract-fixtures.py) matched two clean builds and caught a source edit. Original trading methods were retired from coverage. |
 | RS-16 to RS-19 | Four [recorded comparisons](evidence/replays.jsonl) match independent evidence. Missing storage, wrong prestate, parent-only balance, status, gas, event and log-order changes fail. No live submission or local signer dependency in the normal/build tree. |
 | RS-20 to RS-24 | [Recovery trial](../scripts/recovery.py), queue lag/closure, actor failure, cancellation, stale input, redaction and snapshot corruption checks passed. Resource measurements follow. |
-| RS-25 | [CI](../.github/workflows/ci.yaml) passes actionlint 1.7.12. A clean file export passed offline checks. Deliberate Rust and contract errors each stopped their local job. Remote runs remain unverified. |
-| RS-26 | [Scan summary](evidence/audit.json), [review](dependencies.md), [contract manifest](../fixtures/contracts/manifest.json) and [package digests](evidence/release.json). The raw audit remains nonzero. No automatic release. |
+| RS-25 | [Hosted Rust](https://github.com/dmaric2/rusty-sando/actions/runs/52066679748/job/160991792360), [baseline contracts](https://github.com/dmaric2/rusty-sando/actions/runs/52066679748/job/160991792499) and [default contracts](https://github.com/dmaric2/rusty-sando/actions/runs/52066679748/job/160991792506) passed. The downloaded replay results match all four local outputs byte for byte. A clean export passed offline checks and deliberate Rust and contract errors each stopped their local job. |
+| RS-26 | The [hosted audit](https://github.com/dmaric2/rusty-sando/actions/runs/52066679748/job/160991792576) matched the local raw scan. [Exposure by target](evidence/audit.json), [review](dependencies.md), [contract manifest](../fixtures/contracts/manifest.json) and [package digests](evidence/release.json). The raw audit remains nonzero. |
 | RS-27 | The [package builder](../packaging/build.py) produced a static binary, OCI archive and CycloneDX SBOM. The unpacked image passed [non-root and rollback checks](../packaging/smoke.sh). Production egress policy and disk quota must be configured on the deployment host. |
-| RS-28 | [Live check](evidence/live.json), [recorded comparison](evidence/recorded.json), [interrupted write and disconnect](evidence/recovery.json) and [accelerated workload](evidence/accelerated.json). The wall-time soak remains open. |
+| RS-28 | [Live check](evidence/live.json), [recorded comparison](evidence/recorded.json), [interrupted write and disconnect](evidence/recovery.json) and [accelerated workload](evidence/accelerated.json). The [wall-time run](#wall-time-trial) awaits final verification. |
 | RS-29 | [Operations and rollback](operations.md) cover reproducing output, alerts, upgrades and recovery. Promotion remains blocked as described above. |
 | RS-30 | [Update policy and sample](dependencies.md) cover grouped updates, isolated compiler checks, dependency review and expiring exceptions. |
 
@@ -33,7 +33,7 @@ scripts/offline.sh scripts/ci-rust.sh
 scripts/offline.sh scripts/anvil.sh
 scripts/offline.sh scripts/ci-contract.sh baseline
 scripts/offline.sh scripts/ci-contract.sh
-scripts/audit.sh
+scripts/audit.sh --release
 ```
 
 The Rust gate checks formatting, all targets, warning-free Clippy, default, minimal and all-feature tests, a release build, Cargo graphs, replay and loopback recovery. Each run passed 18 tests. The one ignored Anvil case passed separately. The gate compares all four CLI replay outputs byte for byte with the reviewed results and checks 160 synthetic heights. Test logs and feature reports go to `bot/evidence/`. The GitHub workflow uploads these and the raw audit as review artifacts. The initial Rust lockfile is an addition relative to `eebeb43b`. Inspect it with `git diff eebeb43b -- bot/Cargo.lock`.
@@ -44,6 +44,10 @@ The Rust gate checks formatting, all targets, warning-free Clippy, default, mini
 | 10 | Success | 106,534 | 1 |
 | 12 | Success | 21,000 | 0 |
 | 23 | Success | 90,566 | 3 |
+
+## Wall-time trial
+
+The [candidate source](https://github.com/dmaric2/rusty-sando/commit/f159e306d71179d3d5e9edcbad52b9a815df315c) and the [local package digest](evidence/release.json) identify the monitored build. The 24-hour trial began on 2026-12-27 at 06:01:53 UTC and is scheduled to end on 2026-12-28 at 06:01:53 UTC. It uses PublicNode for mainnet reads and dRPC for reference data. After repeated reference read failures the checker reduced redundant header reads and added [BlockPI](https://blockpi.io/chain/ethereum/) as a fallback. Only the independent checker restarted. It retained the earlier checks and counted their requests. See [the trial procedure](operations.md#run-a-24-hour-trial) for limits and acceptance criteria. No completed 24-hour result has been recorded yet.
 
 ## Recovery and resource observations
 

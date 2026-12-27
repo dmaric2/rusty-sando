@@ -74,7 +74,30 @@ Archived headers are stale by design. The harness requires an unready monitor an
 
 To cross-check your own live window, copy `reports.json` to a stable location and run `scripts/record-window.py "$(mktemp -d)" --snapshot /path/to/reports.json` with `REFERENCE_RPC_URL` set. This checks up to 256 retained blocks, making one read per uncached height. It compares all decoded fields and positions, failed hashes, unsupported log counts and the catalog. An empty receipt list cannot establish the block hash and stops this check. Use a separate block reader to verify empty heights. Set the endpoint only for capture. An existing complete capture can be verified offline.
 
-For the production-duration trial, choose an endpoint and request budget before starting. Start with 24 hours of wall time. Record elapsed time, sample size, resource peaks, disconnects, recovery delay, readiness and any dropped or duplicate positions. Save each changed window before it expires. Compare all new positions and orphan removals with a separate read-only source. Investigate every difference, repeat failures after fixing them and attach the results to the [release review](evidence.md).
+## Run a 24-hour trial
+
+Use an always-on Linux host and a persistent directory with at least 5 GiB free. Use the reviewed binary from the package step. Set `RPC_URL` for the monitor and `REFERENCE_RPC_URL` for a separate HTTPS provider. Optionally set `REFERENCE_FALLBACK_URL` for a second independent reader. Use provider hosts without secrets in the hostname. The status files record those hostnames. The monitor receives only its own endpoint and settings.
+
+Run the following commands from the repository root in a supervised session. The monitor and checker can also run under separate user services. Keep the host and session awake. The checker can finish after the monitor exits.
+
+```sh
+umask 077
+trial="$HOME/.local/state/rusty-sando/$(date -u +%Y%m%dT%H%M%SZ)/monitor"
+scripts/soak.py "$candidate/rusty-sando" "$trial" &
+monitor_pid=$!
+while [ ! -f "$trial/progress.jsonl" ] && kill -0 "$monitor_pid" 2>/dev/null; do sleep 1; done
+scripts/check-soak.py "$trial" &
+checker_pid=$!
+wait "$monitor_pid"
+wait "$checker_pid"
+jq . "$trial/status.json" "$trial/verification.json"
+```
+
+The [capture process](../scripts/soak.py) polls every 60 seconds with a batch of 64, retention of 96, two retries per request and a 30-minute freshness limit. It reserves 512 attempts before each interval against a 36,000-read budget. Each changed snapshot is compressed into `windows/`. The archive limit is 4 GiB. Keep the current, previous and temporary state files on a volume with room for an additional 256 MiB. Keep all raw logs and snapshots local.
+
+The [checker](../scripts/check-soak.py) verifies the complete retained overlap, orphan removals, log positions and pool catalog. It compares each added report with receipts fetched by height, including the block hash, ordered transaction and log identities and decoded values. It reads complete headers and transaction lists at both ends of each added batch and at empty heights. It allows 18,000 calls including retries, spaced by at least six seconds. Only failed reads can switch providers. A differing report remains a mismatch. If the checker is interrupted, restart it with the same providers using `scripts/check-soak.py "$trial" --resume`. This rechecks prior report digests and keeps prior read counts, failures and mismatches.
+
+Require 86,400 elapsed seconds, an uninterrupted monitor, healthy final readiness, a matching binary digest, no unexplained heartbeat gaps, and one independent result for each published report. The capture status `elapsed` describes duration. Review `verification.json`, all unavailable reads and mismatches, and the health and recovery logs before promotion. An interrupted monitor requires a fresh trial. Investigate discrepancies, repeat failed cases and attach redacted results to the [release review](evidence.md).
 
 ## Upgrade and rollback
 

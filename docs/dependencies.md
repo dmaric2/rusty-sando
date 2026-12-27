@@ -1,6 +1,6 @@
 # Dependency and provenance review
 
-Review date 2026-12-26. [Cargo.lock](../bot/Cargo.lock) SHA-256 is `e31533f9f8ba48ab228208a56872542c368614b9fdfa869d4a341b395629f25b`. This is the first tracked lockfile. The [workspace manifest](../bot/Cargo.toml) is the source of version requirements and the lockfile fixes the tested resolution. All external packages come from crates.io with checksums.
+Reviewed on 2026-12-27. [Cargo.lock](../bot/Cargo.lock) SHA-256 is `e31533f9f8ba48ab228208a56872542c368614b9fdfa869d4a341b395629f25b`. This is the first tracked lockfile. The [workspace manifest](../bot/Cargo.toml) is the source of version requirements and the lockfile fixes the tested resolution. All external packages come from crates.io with checksums.
 
 | Direct dependency and resolved version | Owner and use |
 | --- | --- |
@@ -23,14 +23,22 @@ The normal/build graph contains a single version of alloy-primitives and ruint. 
 
 ## Advisory decisions
 
-**Release review is pending.** Unfiltered `cargo audit` returns a vulnerability for crypto-bigint and three maintenance warnings. The [raw finding summary](evidence/audit.json) records the database revision. The following proposed exceptions belong to the Rust workspace maintainer and expire on **2027-01-26**. The project gate checks exact IDs, versions and expiry. It fails on new findings. The [deny configuration](../bot/deny.toml) separately checks licenses, banned packages and unknown sources. No license exceptions were required.
+**Decision on 2026-12-27 — accept four findings for this read-only build until 2027-01-26.** Codex made this decision as the delegated project maintainer. The Rust workspace maintainer owns remediation and renewal. The exception expires at the start of January 26. It covers the [reviewed source and lockfile](../bot/advisory-review.json) for Ethereum mainnet public data on x86-64 Linux, including the GNU test build and musl package. A different application, a build that handles private keys or confidential simulation inputs, or an expired exception requires a new review. This decision covers dependencies only.
 
-| Advisory | Scope and decision |
+The [unfiltered scan summary](evidence/audit.json) contains one vulnerability and three unmaintained-package warnings. The raw `cargo audit` exit is 1. The technical review covers the normal and build graphs of both targets, compared with the packaged CycloneDX inventory. No license exception was necessary.
+
+| Advisory | Assessment and action |
 | --- | --- |
-| [RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) | crypto-bigint 0.5.5 is pulled in through elliptic-curve 0.13.8. The patched 0.7.6 line is outside the upstream requirement. This service supplies no wallet secrets to that graph. Keep the read-only restriction and retest after the upstream upgrade. Do not approve a release without reviewing this finding. |
-| [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) | chrono 0.4.46 is locked but absent from the active release tree. Recheck on feature changes. |
-| [RUSTSEC-2024-0388](https://rustsec.org/advisories/RUSTSEC-2024-0388.html) | derivative 2.2.0 is locked but absent from the active release tree. Monitor upstream removal. |
-| [RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436.html) | paste 1.0.15 is a build-time macro dependency of syn-solidity. Track replacement by the macro maintainer. |
+| [RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) | **crypto-bigint 0.5.5** is in both graphs. RustSec describes timing leakage when arithmetic handles secret integers. The Ethereum paths in this application consume public chain and trace data. Keep signing, wallet inputs and private transactions out of scope. Upgrade through compatible upstream releases as soon as possible. |
+| [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) | **chrono 0.4.46** is locked through serde_with 3.25.0. It is absent from both active graphs and the package inventory. Reassess before enabling any feature that brings it into the build. |
+| [RUSTSEC-2024-0388](https://rustsec.org/advisories/RUSTSEC-2024-0388.html) | **derivative 2.2.0** is locked through ark-ff 0.3.0 and 0.4.2. It is absent from both active graphs and the inventory. Track removal upstream. |
+| [RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436.html) | **paste 1.0.15** is an unmaintained procedural macro through syn-solidity 1.8.1. It runs on the build host and appears in the inventory. Use only checked-in ABI inputs, keep the build isolated and review an upstream replacement. |
+
+The crypto-bigint dependency comes through elliptic-curve 0.13.8. Its parents include Alloy's abstract signer and the k256 and p256 dependencies of REVM precompiles. Neither the reqwest nor rustls tree includes crypto-bigint. The release tree contains no concrete Alloy signer. This reduces exposure to the reported timing issue. The underlying library remains affected, and this analysis does not prove that the linked code has no side channels.
+
+RustSec identifies 0.7.6 as the first fixed version and recommends 0.7.9 or later because the intervening versions were yanked. A dry run of `cargo update --package crypto-bigint@0.5.5 --precise 0.7.9 --dry-run` failed the upstream `^0.5` constraint. An unrestricted dry run found zero compatible upgrades. Retest both Alloy and REVM paths after the constraint changes. Retire this exception when an unaffected graph passes the full suite.
+
+The [review checker](../scripts/check-advisories.py) fails CI on a new finding, a changed version, classification, active parent or target usage, a concrete Alloy signer, or expired review. Use `scripts/audit.sh --release` for the additional source and lockfile acceptance check. Its result is recorded independently of the raw scanner exit. Changes to reviewed Rust inputs invalidate approval and require a new maintainer assessment. The [deny configuration](../bot/deny.toml) separately checks licenses, banned packages and unknown sources.
 
 Run `scripts/audit.sh` with cargo-audit 0.23.0 and cargo-deny 0.22.1. CI also runs Gitleaks 8.30.1 on the checkout. The raw scanner report remains available under `bot/evidence`. The [contract installer](../scripts/install-contract-tools.sh) verifies Linux distributions against fixed SHA-256 values. Rustup verifies components against the 1.101.0 release manifest, whose published SHA-256 is `b750ac42a1da37e4f7cb272b27926dccfd7832a5c502ec5706a4bb9c6e1f441f`. See [the baseline](baseline.md) for submodule licenses. The one retained forge-std gitlink uses MIT or Apache-2.0. The package builder verifies the dated Mozilla CA bundle and includes it in the inventory.
 

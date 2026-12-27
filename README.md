@@ -35,6 +35,6 @@ Omit `--once` to follow the chain. Start with a separate empty state directory f
 - [Original test inventory](docs/baseline.md) and [fixture provenance](fixtures/manifest.json)
 - [Dependency review](docs/dependencies.md) and [release evidence](docs/evidence.md)
 
-**Release status** is on hold for review. The [trial results](docs/evidence.md#recovery-and-resource-observations) cover local fault injection, independent receipt comparisons, bounded mainnet reads and a day of accelerated block history. Hosted CI, advisory review and a production-duration trial remain open. No build is published automatically. See [the changelog](CHANGELOG.md) for the breaking changes from the original project.
+**Release status** is on hold for the [24-hour trial](docs/evidence.md#wall-time-trial). Review [hosted CI](https://github.com/dmaric2/rusty-sando/actions/workflows/ci.yaml), the [time-limited advisory decisions](docs/dependencies.md#advisory-decisions) and the [trial evidence](docs/evidence.md) before promotion. No build is published automatically. See [the changelog](CHANGELOG.md) for the breaking changes from the original project.
 
 [MIT license](LICENSE)
