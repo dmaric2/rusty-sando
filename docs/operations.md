@@ -47,12 +47,26 @@ rustup target add x86_64-unknown-linux-musl
 mkdir -p .tools
 curl -fsSL https://curl.se/ca/cacert-2026-12-03.pem -o .tools/ca-certificates.crt
 candidate=$(scripts/offline.sh packaging/build.py)
+scripts/offline.sh packaging/verify.py "$candidate" --from-build
+scripts/offline.sh python3 packaging/test-verify.py "$candidate"
 scripts/offline.sh scripts/recovery.py "$candidate/rusty-sando"
 scripts/offline.sh scripts/workload.py "$candidate/rusty-sando"
 cat "$candidate/release.json"
 ```
 
 The versioned directory includes a standalone binary, an OCI archive, a CycloneDX inventory of Rust normal/build dependencies and the CA bundle, plus SHA-256 digests. The image starts with replay and uses UID and GID 65532. With umoci, bubblewrap and the pinned Anvil on PATH, run `packaging/smoke.sh "$candidate"` to unpack and exercise it. Add a previous package directory as a second argument to test rollback.
+
+### Verify an existing package
+
+Before unpacking or running a downloaded package, obtain the reviewed release record from a trusted checkout. Point `candidate` at the directory containing the four package files. Use the record for that specific build. For the [local trial candidate](evidence/release.json), run
+
+```sh
+scripts/offline.sh packaging/verify.py "$candidate" --expected docs/evidence/release.json
+```
+
+The [verifier](../packaging/verify.py) needs Python 3.11+ and the source checkout. It checks all three file digests, the OCI manifest, layers, file permissions, command, user, CA bundle, license and SBOM identity without running the executable or extracting files to disk. A successful check against a trusted record prints `reviewed-release`. That result establishes package identity only. A copy of the bundled manifest has no independent authority.
+
+The build command above uses `--from-build` instead. It compares the SBOM with the offline Cargo graph and reports `build-consistency`. Different build hosts can produce different executable digests from the same commit. A hosted package that differs from the trial record needs its own review. CI runs the [substitution tests](../packaging/test-verify.py) before exercising a new package.
 
 After review, load the OCI archive into a local image store and verify its manifest digest. [The Compose example](../packaging/compose.yaml) expects a reviewed local image in `MONITOR_IMAGE`, an HTTPS URL and an absolute state directory writable by 65532. It drops capabilities and makes the application filesystem read-only. Restrict outbound access to the configured endpoint and DNS at the host or cluster boundary. Optional WebSocket notifications need the same host. The Compose example sets a memory limit of 512 MiB. The operator supplies the disk quota and network policy.
 
@@ -98,6 +112,25 @@ The [capture process](../scripts/soak.py) polls every 60 seconds with a batch of
 The [checker](../scripts/check-soak.py) verifies the complete retained overlap, orphan removals, log positions and pool catalog. It compares each added report with receipts fetched by height, including the block hash, ordered transaction and log identities and decoded values. It reads complete headers and transaction lists at both ends of each added batch and at empty heights. It allows 18,000 calls including retries, spaced by at least six seconds. Only failed reads can switch providers. A differing report remains a mismatch. If the checker is interrupted, restart it with the same providers using `scripts/check-soak.py "$trial" --resume`. This rechecks prior report digests and keeps prior read counts, failures and mismatches.
 
 Require 86,400 elapsed seconds, an uninterrupted monitor, healthy final readiness, a matching binary digest, no unexplained heartbeat gaps, and one independent result for each published report. The capture status `elapsed` describes duration. Review `verification.json`, all unavailable reads and mismatches, and the health and recovery logs before promotion. An interrupted monitor requires a fresh trial. Investigate discrepancies, repeat failed cases and attach redacted results to the [release review](evidence.md).
+
+### Review the trial offline
+
+Use the same `trial` directory and the [verified package](#verify-an-existing-package). The following example uses the executable and trusted digest from this trial. Run from the repository root with Python assertions enabled.
+
+```sh
+scripts/offline.sh scripts/review-soak.py "$trial" "$candidate/rusty-sando" \
+  --expected docs/evidence/release.json
+```
+
+The [reviewer](../scripts/review-soak.py) reads the published counts at startup. It checks heartbeat times and recovery periods, rebuilds canonical history from the archived windows and compares report digests with the independent checker's results. It starts the reviewed executable on disposable copies with a loopback header server. Stale historical headers can make a one-shot read unready. Each saved tip and every byte of its checkpoint must survive restart unchanged.
+
+| Exit | Meaning | Next step |
+| --- | --- | --- |
+| 0 | `matched` | Inspect the aggregate JSON and any anomalies before attaching it to the release review. |
+| 2 | `pending` | Capture or independent verification is still running. Check both services and run again after they exit. |
+| 1 | `review` or an evidence error | Preserve the run and investigate the reported check. A shorter trial cannot qualify. |
+
+Wait for the first checkpoint and reference results before taking an interim reading. The report counts all captured transactions and events, including any blocks still awaiting comparison or later orphaned. On completion the reviewer also checks the final durable snapshot, the reference request ledger and the independent totals. It uses saved comparison results and makes no new provider requests. Keep the underlying trial files private. A successful trial does not publish a release.
 
 ## Upgrade and rollback
 

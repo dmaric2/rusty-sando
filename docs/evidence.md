@@ -15,7 +15,7 @@
 | RS-20 to RS-24 | [Recovery trial](../scripts/recovery.py), queue lag/closure, actor failure, cancellation, stale input, redaction and snapshot corruption checks passed. Resource measurements follow. |
 | RS-25 | [Hosted Rust](https://github.com/dmaric2/rusty-sando/actions/runs/52066679748/job/160991792360), [baseline contracts](https://github.com/dmaric2/rusty-sando/actions/runs/52066679748/job/160991792499) and [default contracts](https://github.com/dmaric2/rusty-sando/actions/runs/52066679748/job/160991792506) passed. The downloaded replay results match all four local outputs byte for byte. A clean export passed offline checks and deliberate Rust and contract errors each stopped their local job. |
 | RS-26 | The [hosted audit](https://github.com/dmaric2/rusty-sando/actions/runs/52066679748/job/160991792576) matched the local raw scan. [Exposure by target](evidence/audit.json), [review](dependencies.md), [contract manifest](../fixtures/contracts/manifest.json) and [package digests](evidence/release.json). The raw audit remains nonzero. |
-| RS-27 | The [package builder](../packaging/build.py) produced a static binary, OCI archive and CycloneDX SBOM. The unpacked image passed [non-root and rollback checks](../packaging/smoke.sh). Production egress policy and disk quota must be configured on the deployment host. |
+| RS-27 | The [package builder](../packaging/build.py) produced a static binary, OCI archive and CycloneDX SBOM. [Offline verification](operations.md#verify-an-existing-package) checks package identity before execution. The unpacked image passed [non-root and rollback checks](../packaging/smoke.sh). Production egress policy and disk quota must be configured on the deployment host. |
 | RS-28 | [Live check](evidence/live.json), [recorded comparison](evidence/recorded.json), [interrupted write and disconnect](evidence/recovery.json) and [accelerated workload](evidence/accelerated.json). The [wall-time run](#wall-time-trial) awaits final verification. |
 | RS-29 | [Operations and rollback](operations.md) cover reproducing output, alerts, upgrades and recovery. Promotion remains blocked as described above. |
 | RS-30 | [Update policy and sample](dependencies.md) cover grouped updates, isolated compiler checks, dependency review and expiring exceptions. |
@@ -46,6 +46,8 @@ The Rust gate checks formatting, all targets, warning-free Clippy, default, mini
 | 23 | Success | 90,566 | 3 |
 
 ## Wall-time trial
+
+Use the [offline trial review](operations.md#review-the-trial-offline) for a redacted report. It checks a full day of capture independently of the shorter loopback CI test. Only a completed run with exit code zero can supply the trial evidence.
 
 The [candidate source](https://github.com/dmaric2/rusty-sando/commit/f159e306d71179d3d5e9edcbad52b9a815df315c) and the [local package digest](evidence/release.json) identify the monitored build. The 24-hour trial began on 2026-12-27 at 06:01:53 UTC and is scheduled to end on 2026-12-28 at 06:01:53 UTC. It uses PublicNode for mainnet reads and dRPC for reference data. After repeated reference read failures the checker reduced redundant header reads and added [BlockPI](https://blockpi.io/chain/ethereum/) as a fallback. Only the independent checker restarted. It retained the earlier checks and counted their requests. See [the trial procedure](operations.md#run-a-24-hour-trial) for limits and acceptance criteria. No completed 24-hour result has been recorded yet.
 

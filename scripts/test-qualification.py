@@ -2,6 +2,7 @@
 """Offline regression checks for the advisory gate and wall-time trial tools."""
 from copy import deepcopy
 from datetime import date
+import gzip
 import io
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+from unittest import TestCase
 from unittest.mock import patch
 
 from rpc_stub import serve
@@ -17,6 +19,7 @@ from workload import Workload
 SCRIPTS = Path(__file__).resolve().parent
 BOT = SCRIPTS.parent / "bot"
 soak = runpy.run_path(str(SCRIPTS / "check-soak.py"))
+review_trial = runpy.run_path(str(SCRIPTS / "review-soak.py"))["review"]
 advisories = runpy.run_path(str(SCRIPTS / "check-advisories.py"))
 
 
@@ -44,6 +47,59 @@ def test_advisories():
     assert review(report, policy, today)["errors"]
 
 
+def test_review(binary, directory, status):
+    """Keep simulated durations confined to this disposable, loopback-only run."""
+    expected = {"sha256": {"rusty-sando": status["binary_sha256"]}}
+    status_file = directory / "status.json"
+    verification_file = directory / "verification.json"
+    checks_file = directory / "checks.jsonl"
+    verification = json.loads(verification_file.read_bytes())
+    checks = checks_file.read_bytes()
+    trial = TestCase()
+
+    def run():
+        return review_trial(directory, binary, expected)
+
+    # A short run can match its reference but can never qualify as a 24-hour trial.
+    result = run()
+    assert result["status"] == "review" and "duration" in result["holds"]
+    assert "example.invalid" not in json.dumps(result) and "127.0.0.1" not in json.dumps(result)
+    with patch.dict(review_trial.__globals__, DAY=3):
+        assert run()["status"] == "matched"
+        verification_file.write_text(json.dumps(dict(verification, status="checking", verified=2)))
+        pending = run()
+        assert pending["status"] == "pending" and pending["blocks"]["pending"] == 2
+        verification_file.write_text(json.dumps(verification))
+        for change in (dict(status="interrupted"), dict(longest_heartbeat_gap_seconds=61),
+                       dict(exit_code=1), dict(elapsed_seconds=2)):
+            status_file.write_text(json.dumps(dict(status, **change)))
+            assert run()["status"] == "review"
+        status_file.write_text(json.dumps(status))
+    with trial.assertRaisesRegex(AssertionError, "binary digest"):
+        review_trial(directory, binary, {"sha256": {"rusty-sando": "0" * 64}})
+    checks_file.write_bytes(checks + checks)
+    with trial.assertRaisesRegex(AssertionError, "trailing evidence"):
+        run()
+    checks_file.write_bytes(checks.split(b"\n", 1)[1])
+    with trial.assertRaisesRegex(AssertionError, "report evidence"):
+        run()
+    checks_file.write_bytes(checks)
+    ledger = directory / "reference.log"
+    reads = ledger.read_bytes()
+    ledger.write_bytes(reads.split(b"\n", 1)[1])
+    with trial.assertRaisesRegex(AssertionError, "missing receipt"):
+        run()
+    ledger.write_bytes(reads)
+    window = directory / "windows/00001.json.gz"
+    saved = window.read_bytes()
+    corrupt = json.loads(gzip.decompress(saved))
+    corrupt["checksum"] = "0x" + "0" * 64
+    window.write_bytes(gzip.compress(json.dumps(corrupt).encode()))
+    with trial.assertRaisesRegex(AssertionError, "checkpoint rejected"):
+        run()
+    window.write_bytes(saved)
+
+
 def test_monitor(binary, directory):
     chain = Workload(4, None)
     with serve(chain) as server:
@@ -54,14 +110,21 @@ def test_monitor(binary, directory):
     assert status["status"] == "elapsed" and status["checkpoints"] == 1 and status["intervals"] >= 2
     reader = soak["Reader"]("https://example.invalid", io.StringIO())
 
-    def read(method, params):
+    def read(request, timeout):
+        body = json.loads(request.data)
+        method, params = body["method"], body["params"]
         if method == "eth_getBlockReceipts":
-            return chain.receipts(int(params[0], 16))
-        return chain.result(method, params)
+            result = chain.receipts(int(params[0], 16))
+        else:
+            result = chain.result(method, params)
+        return io.BytesIO(json.dumps(dict(id=1, jsonrpc="2.0", result=result)).encode())
 
     evidence = io.StringIO()
-    with patch.object(reader, "read", read):
+    with patch.object(reader.client, "open", read), patch("time.sleep"):
         assert soak["verify"](directory, reader, evidence)
+    (directory / "reference.log").write_text(reader.log.getvalue())
+    (directory / "checks.jsonl").write_text(evidence.getvalue())
+    test_review(binary, directory, status)
     # Resume with no further reads. Changing the stored evidence must be detected.
     with patch.object(reader, "read", side_effect=AssertionError):
         assert soak["verify"](directory, reader, evidence)
@@ -108,4 +171,4 @@ if __name__ == "__main__":
     test_fallback()
     with tempfile.TemporaryDirectory() as parent:
         test_monitor(Path(sys.argv[1]).resolve(), Path(parent) / "trial")
-    print("Advisory changes, expiry, checkpoint capture, resume and independent comparison passed")
+    print("Advisory changes, expiry, checkpoint capture, resume, reference and trial review passed")

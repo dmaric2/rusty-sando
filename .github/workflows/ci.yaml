@@ -87,6 +87,8 @@ jobs:
       - run: |
           set -o pipefail
           candidate=$(scripts/offline.sh packaging/build.py)
+          scripts/offline.sh packaging/verify.py "$candidate" --from-build | tee dist/package-check.json
+          scripts/offline.sh python3 packaging/test-verify.py "$candidate"
           scripts/offline.sh scripts/recovery.py "$candidate/rusty-sando" | tee dist/recovery.json
           scripts/offline.sh scripts/workload.py "$candidate/rusty-sando" | tee dist/workload.json
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0

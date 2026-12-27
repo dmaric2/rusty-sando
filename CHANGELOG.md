@@ -9,5 +9,6 @@
 - Added isolated CI checks, supply-chain review, a non-root OCI package and a recovery trial.
 - Recheck complete confirmed headers, preserve each backfilled report within small retention windows and count malformed and unknown logs per interval.
 - Added independent receipt comparison, interrupted checkpoint tests and an accelerated 7,200-block workload.
+- Added offline package verification and a redacted trial report that checks the captured history, independent results and checkpoint restarts.
 
 Existing private-key configurations, relay settings and cfmms checkpoints have no migration path into the new service. Use a new state directory and read-only RPC credentials. The [reference inventory](docs/baseline.md) records retired behavior.

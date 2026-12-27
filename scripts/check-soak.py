@@ -3,8 +3,6 @@
 import argparse
 from collections import Counter, deque
 import fcntl
-import gzip
-import hashlib
 import http.client
 import json
 import os
@@ -15,8 +13,8 @@ import urllib.request
 
 import reference
 from soak import save, utc
+from trial_windows import MAX_REFERENCE_READS, digest, read_window, reconcile
 
-MAX_READS = 18_000
 MAX_RESPONSE = 16 * 1024**2
 
 
@@ -55,7 +53,7 @@ class Reader:
             raise ValueError("Unexpected RPC method")
         body = json.dumps(dict(id=1, jsonrpc="2.0", method=method, params=params)).encode()
         for attempt in range(5):
-            if self.calls.total() >= MAX_READS:
+            if self.calls.total() >= MAX_REFERENCE_READS:
                 raise RuntimeError("Reference read budget exhausted")
             time.sleep(max(0, self.next_read - time.monotonic()))
             self.next_read = time.monotonic() + 6
@@ -104,56 +102,12 @@ class Reader:
         assert report == reference.report(header, receipts)
 
 
-def digest(report):
-    return hashlib.sha256(json.dumps(report, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-
-
-def reconcile(row, directory, canonical, finalized):
-    """Check the stored window, its overlap, the new suffix and the catalog."""
-    added, orphaned = row["added"], row["orphaned"]
-    if "window" not in row:
-        assert not added and not orphaned and canonical[-1][0] == row["tip"]
-        return [], finalized
-    assert 0 <= orphaned <= len(canonical) and 0 <= added <= 64
-    if orphaned:
-        assert int(canonical[-orphaned][0]["number"], 16) > finalized
-        del canonical[-orphaned:]
-    name = row["window"]
-    assert Path(name).name == name and name.endswith(".json.gz")
-    with gzip.open(directory / "windows" / name) as source:
-        state = json.load(source)["state"]
-    reports = state["reports"]
-    assert state["chain_id"] == state["schema"] == 1
-    assert reports[-1]["block"] == row["tip"] and int(row["tip"]["number"], 16) <= row["safe"]
-    assert len(reports) == min(len(canonical) + added, 96)
-    assert state["catalog"] == reference.catalog(reports)
-    prefix = len(reports) - added
-    if prefix:
-        assert canonical[-prefix:] == [(r["block"], digest(r)) for r in reports[:prefix]]
-    new = reports[prefix:]
-    assert row["unknown_logs"] == sum(r["unknown_logs"] for r in new)
-    assert row["malformed_logs"] == sum(e["decoded"]["event"] == "malformed" for r in new for e in r["events"])
-    for report in new:
-        header = report["block"]
-        if canonical:
-            last = canonical[-1][0]
-            assert int(header["number"], 16) == int(last["number"], 16) + 1
-            assert header["parentHash"] == last["hash"]
-            assert int(header["timestamp"], 16) > int(last["timestamp"], 16)
-        positions = [e["log_index"] for e in report["events"]]
-        assert positions == sorted(set(positions))
-        canonical.append((header, digest(report)))
-    anchor = state["finalized"]
-    assert int(anchor["number"], 16) >= finalized and any(r["block"] == anchor for r in reports)
-    return new, int(anchor["number"], 16)
-
-
 def verify(directory, reader, evidence):
     path = directory / "verification.json"
     initial = json.loads((directory / "status.json").read_bytes())
     if initial["endpoint_host"] in reader.hosts:
         raise SystemExit("Use a separate provider for comparison")
-    summary = dict(status="checking", reference_hosts=reader.hosts, read_budget=MAX_READS,
+    summary = dict(status="checking", reference_hosts=reader.hosts, read_budget=MAX_REFERENCE_READS,
                    verified=0, mismatches=0, unavailable=0, intervals=0, transactions=0,
                    events=0, failed_transactions=0, unknown_logs=0, orphaned=0)
     canonical = []
@@ -196,7 +150,8 @@ def verify(directory, reader, evidence):
                 update()
                 return complete
             row = json.loads(line)
-            reports, finalized = reconcile(row, directory, canonical, finalized)
+            state = read_window(directory, row)[0]
+            reports, finalized = reconcile(row, state, canonical, finalized)
             summary["orphaned"] += row["orphaned"]
             for i, report in enumerate(reports):
                 header = report["block"]
